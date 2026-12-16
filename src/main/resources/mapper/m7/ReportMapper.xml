@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.edu.hebeu.smbp.mapper.m7.ReportMapper">
+    <!-- 已退费的缴费单仍保留原收款。退费按实际经办人及退款时间单独入账。 -->
+    <sql id="flows">
+        SELECT pay_id, pay_no AS flow_no, paid_at AS occurred_at, cashier_id,
+               total_amount AS amount, 0 AS is_refund
+        FROM payment_order
+        WHERE paid_at >= #{start} AND paid_at &lt; #{end}
+        <if test="cashierId != null">AND cashier_id = #{cashierId}</if>
+        UNION ALL
+        SELECT pay_id, refund_no, refunded_at, operator_id, refund_amount, 1
+        FROM refund_record
+        WHERE refunded_at >= #{start} AND refunded_at &lt; #{end}
+        <if test="cashierId != null">AND operator_id = #{cashierId}</if>
+    </sql>
+
+    <sql id="byDepartment">
+        FROM (<include refid="flows"/>) f
+        JOIN payment_order p ON p.pay_id = f.pay_id
+        LEFT JOIN prescription rx ON rx.rx_id = p.rx_id
+        LEFT JOIN exam_order ex ON ex.exam_id = p.exam_id
+        LEFT JOIN medical_record m ON m.record_id = COALESCE(rx.record_id, ex.record_id)
+        JOIN registration r ON r.reg_id = COALESCE(p.reg_id, m.reg_id)
+        JOIN doctor_schedule s ON s.schedule_id = r.schedule_id
+    </sql>
+
+    <select id="revenue" resultType="cn.edu.hebeu.smbp.dto.m7.RevenueGroup">
+        SELECT s.dept_id, f.cashier_id, p.pay_method, p.biz_type,
+               COUNT(*) - SUM(f.is_refund) AS pay_count,
+               SUM(IF(f.is_refund, 0, f.amount)) AS paid_amount,
+               SUM(f.is_refund) AS refund_count,
+               SUM(IF(f.is_refund, f.amount, 0)) AS refund_amount
+        <include refid="byDepartment"/>
+        GROUP BY s.dept_id, f.cashier_id, p.pay_method, p.biz_type
+        ORDER BY s.dept_id, f.cashier_id, p.pay_method, p.biz_type
+    </select>
+
+    <select id="visits" resultType="cn.edu.hebeu.smbp.mapper.m7.ReportMapper$Visits">
+        SELECT s.dept_id, COUNT(*) AS visits
+        FROM medical_record m
+        JOIN registration r ON r.reg_id = m.reg_id
+        JOIN doctor_schedule s ON s.schedule_id = r.schedule_id
+        WHERE m.created_at >= #{start} AND m.created_at &lt; #{end}
+        GROUP BY s.dept_id
+    </select>
+
+    <select id="exportRows" resultType="cn.edu.hebeu.smbp.vo.m7.ExportRow">
+        SELECT DATE_FORMAT(f.occurred_at, '%Y-%m-%d %H:%i:%s') AS occurred_at,
+               IF(f.is_refund, '退费', '收款') AS direction, f.flow_no, p.pay_no, f.cashier_id,
+               d.dept_name, p.biz_type, p.pay_method, f.amount, pt.full_name, pt.phone, pt.id_card
+        <include refid="byDepartment"/>
+        JOIN department d ON d.dept_id = s.dept_id
+        JOIN patient pt ON pt.patient_id = p.patient_id
+        ORDER BY f.occurred_at, f.flow_no
+        LIMIT 10001
+    </select>
+
+    <select id="history" resultType="cn.edu.hebeu.smbp.vo.m7.ReportVO$Trend">
+        SELECT day_date, SUM(income) AS net_income, SUM(visit_count) AS visits
+        FROM (
+            SELECT DATE(occurred_at) AS day_date, IF(is_refund, -amount, amount) AS income, 0 AS visit_count
+            FROM (<include refid="flows"/>) f
+            UNION ALL
+            SELECT DATE(created_at), 0, 1 FROM medical_record
+            WHERE created_at >= #{start} AND created_at &lt; #{end}
+        ) activity
+        GROUP BY day_date
+    </select>
+
+    <select id="advice" resultType="cn.edu.hebeu.smbp.vo.m7.ReportVO$Advice">
+        SELECT COUNT(CASE WHEN c.balance >= a.avg_self THEN 1 END) AS card_ready,
+               COUNT(CASE WHEN c.balance &lt; a.avg_self THEN 1 END) AS recharge_needed,
+               COUNT(CASE WHEN c.balance IS NULL THEN 1 END) AS other_payment
+        FROM (
+            SELECT patient_id, AVG(self_pay_amount) AS avg_self
+            FROM payment_order
+            WHERE paid_at >= #{start} AND paid_at &lt; #{end}
+              AND status = #{paid} AND self_pay_amount > 0
+            GROUP BY patient_id
+        ) a
+        LEFT JOIN (
+            SELECT patient_id, MAX(balance) AS balance FROM medical_card
+            WHERE status = #{normal} GROUP BY patient_id
+        ) c ON c.patient_id = a.patient_id
+    </select>
+</mapper>
