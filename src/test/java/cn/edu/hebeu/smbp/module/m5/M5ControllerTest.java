@@ -8,6 +8,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -76,18 +77,47 @@ class M5ControllerTest {
     }
 
     @Test
-    void validatesBodyAndUsesEmployeeId() throws Exception {
+    void rejectsInvalidBodiesBeforeCallingServices() throws Exception {
         login(RoleCode.PHARMACIST);
-        mvc.perform(post("/api/v1/pharmacy/5/reject").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"reason\":\" \"}"))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(1001));
-        mvc.perform(post("/api/v1/medicines/2/inbound").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"quantity\":0}"))
-                .andExpect(status().isBadRequest());
+        for (String body : List.of("{}", "{\"reason\":\" \"}")) {
+            assertInvalid("/api/v1/pharmacy/5/reject", body);
+        }
+        for (String body : List.of("{}", "{\"quantity\":0}", "{\"quantity\":-1}")) {
+            assertInvalid("/api/v1/medicines/2/inbound", body);
+        }
+        for (String body : List.of("{}", "{\"targetStockQty\":-1}", "{\"deltaQty\":1}")) {
+            assertInvalid("/api/v1/medicines/2/adjust", body);
+        }
         mvc.perform(post("/api/v1/medicines").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"retailPrice\":-1}"))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(manage, pharmacy);
+    }
+
+    private void assertInvalid(String path, String body) throws Exception {
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(1001));
+    }
+
+    @Test
+    void acceptsZeroTargetAndMapsDuplicateKeyTo1005() throws Exception {
+        login(RoleCode.PHARMACIST);
+        mvc.perform(post("/api/v1/medicines/2/adjust").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetStockQty\":0}"))
+                .andExpect(status().isOk());
+        verify(manage).adjust(2L, new MedicineForm.Adjust(0, null), 7L);
+
+        when(manage.create(any(), eq(7L))).thenThrow(new DuplicateKeyException("uk_drug_code"));
+        mvc.perform(post("/api/v1/medicines").contentType(MediaType.APPLICATION_JSON).content("""
+                {"drugCode":"A01","drugName":"样品","category":"分类","spec":"10片","unit":"盒",
+                 "supplierName":"供应商","purchasePrice":1,"retailPrice":2,"expiryDate":"2030-01-01"}
+                """))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(1005));
+    }
+
+    @Test
+    void usesEmployeeId() throws Exception {
+        login(RoleCode.PHARMACIST);
         mvc.perform(post("/api/v1/pharmacy/5/reject").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reason\":\"需重开\"}"))
                 .andExpect(status().isOk());

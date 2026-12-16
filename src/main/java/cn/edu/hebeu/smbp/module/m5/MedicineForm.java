@@ -62,8 +62,7 @@ public class MedicineForm {
                           @Size(max = 100) @Pattern(regexp = ".*\\S.*") String supplierName,
                           @Size(max = 200) String remark) {}
 
-    public record Adjust(@PositiveOrZero Integer targetStockQty, Integer deltaQty,
-                         @Size(max = 200) String remark) {}
+    public record Adjust(@NotNull @Min(0) Integer targetStockQty, @Size(max = 200) String remark) {}
 
     Medicine toMedicine() {
         Medicine drug = new Medicine();

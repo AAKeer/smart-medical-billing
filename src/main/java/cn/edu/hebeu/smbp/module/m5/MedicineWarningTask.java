@@ -11,6 +11,12 @@ import org.springframework.stereotype.Component;
 public class MedicineWarningTask {
     private final MedicineReadService service;
 
+    /**
+     * 方法描述: 每日 07:00 只读巡检药品库存与效期并记录告警摘要
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: void
+     **/
     @Scheduled(cron = "0 0 7 * * ?")
     public void scan() {
         try {

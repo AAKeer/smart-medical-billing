@@ -95,9 +95,7 @@ class PharmacyServiceTest {
     }
 
     @Test
-    void onlyForwardsNonblankRejectionAndLeavesRestorationToRefund() {
-        assertThrows(BizException.class, () -> service.reject(5L, 7L, "  "));
-        verifyNoInteractions(rx);
+    void forwardsRejectionAndLeavesRestorationToRefund() {
         service.reject(5L, 7L, "用法需核实");
         verify(rx).rejectRxForModify(5L, 7L, "用法需核实");
         verifyNoMoreInteractions(rx);

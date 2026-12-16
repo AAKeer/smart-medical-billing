@@ -38,12 +38,11 @@ class MedicineStockServiceTest {
     void deductsInOrderAndMergesDuplicates() {
         when(drugs.selectOne(any())).thenReturn(drug(2, 6), drug(9, 8));
         when(drugs.update(isNull(), any())).thenReturn(1);
-        when(drugs.selectById(2L)).thenReturn(drug(2, 3));
-        when(drugs.selectById(9L)).thenReturn(drug(9, 2));
         when(logs.insert(any(MedicineStockLog.class))).thenReturn(1);
         service.deductStockForRx(5L, List.of(new StockChangeItemDTO(9L, 2),
                 items.get(0), new StockChangeItemDTO(9L, 4)), 7L);
 
+        verify(drugs, never()).selectById(any());
         var changes = ArgumentCaptor.forClass(MedicineStockLog.class);
         verify(logs, times(2)).insert(changes.capture());
         var first = changes.getAllValues().get(0);
@@ -55,6 +54,7 @@ class MedicineStockServiceTest {
         assertEquals(7L, first.getOperatorId());
         assertEquals(9L, changes.getValue().getDrugId());
         assertEquals(-6, changes.getValue().getChangeQty());
+        assertEquals(2, changes.getValue().getStockAfter());
     }
 
     @Test

@@ -25,6 +25,14 @@ public class PharmacyServiceImpl {
     private final PrescriptionPharmacyApi prescriptions;
     private final MedicineMapper medicines;
 
+    /**
+     * 方法描述: 查询待发药队列并脱敏患者与医生姓名
+     * @param query 分页参数
+     * @param keyword 可选检索关键词
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 已脱敏的待发药处方分页结果
+     **/
     public PageResult<PaidPrescriptionVO> pending(PageQuery query, String keyword) {
         var page = query.toPage();
         var result = prescriptions.listPaidRxForDispense((int) page.getCurrent(), (int) page.getSize(), keyword);
@@ -35,6 +43,14 @@ public class PharmacyServiceImpl {
         return result;
     }
 
+    /**
+     * 方法描述: 核验处方状态及药品在售状态与效期后通知 M4 发药，不重复扣库
+     * @param rxId 处方 ID
+     * @param empId 操作药师员工 ID
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: void
+     **/
     @Transactional(rollbackFor = Exception.class)
     public void dispense(Long rxId, Long empId) {
         PrescriptionDispenseSnapshot rx = prescriptions.getRxForPharmacy(rxId);
@@ -59,11 +75,17 @@ public class PharmacyServiceImpl {
         prescriptions.markRxDispensed(rxId, empId);
     }
 
+    /**
+     * 方法描述: 通知 M4 将审方驳回的处方转为待退费作废状态
+     * @param rxId 处方 ID
+     * @param empId 操作药师员工 ID
+     * @param reason 审方驳回原因
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: void
+     **/
     @Transactional(rollbackFor = Exception.class)
     public void reject(Long rxId, Long empId, String reason) {
-        if (reason == null || reason.isBlank()) {
-            throw new BizException(PARAM_INVALID, "请填写审方驳回原因");
-        }
         prescriptions.rejectRxForModify(rxId, empId, reason);
     }
 }

@@ -5,10 +5,8 @@ import cn.edu.hebeu.smbp.common.exception.BizException;
 import cn.edu.hebeu.smbp.entity.Medicine;
 import cn.edu.hebeu.smbp.mapper.MedicineMapper;
 import cn.edu.hebeu.smbp.mapper.MedicineStockLogMapper;
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import lombok.RequiredArgsConstructor;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,31 +24,39 @@ public class MedicineManageServiceImpl {
     private final MedicineStockLogMapper logs;
     private final PrescriptionPharmacyApi prescriptions;
 
+    /**
+     * 方法描述: 创建药品档案并为正数初始库存登记入库流水
+     * @param form 药品档案与初始库存
+     * @param empId 操作药师员工 ID
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 新药品 ID
+     **/
     @Transactional(rollbackFor = Exception.class)
     public Long create(MedicineForm.Create form, Long empId) {
         Medicine drug = prepare(form, null);
         drug.setStockQty(form.getStockQty());
-        try {
-            checkWrite(medicines.insert(drug));
-        } catch (DuplicateKeyException ex) {
-            throw new BizException(BIZ_ALREADY_EXISTS, "药品编码已存在");
-        }
+        checkWrite(medicines.insert(drug));
         if (drug.getStockQty() > 0) {
             logChange(logs, drug, INBOUND, drug.getStockQty(), null, empId, "初始入库");
         }
         return drug.getDrugId();
     }
 
+    /**
+     * 方法描述: 校验单批次效期与库存上下限后更新药品档案
+     * @param drugId 药品 ID
+     * @param form 药品档案
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: void
+     **/
     @Transactional(rollbackFor = Exception.class)
     public void update(Long drugId, MedicineForm form) {
         Medicine current = lock(medicines, drugId);
         checkExpiry(current, form.getExpiryDate());
         Medicine drug = prepare(form, drugId);
-        try {
-            checkWrite(medicines.updateById(drug));
-        } catch (DuplicateKeyException ex) {
-            throw new BizException(BIZ_ALREADY_EXISTS, "药品编码已存在");
-        }
+        checkWrite(medicines.updateById(drug));
     }
 
     private Medicine prepare(MedicineForm form, Long id) {
@@ -59,10 +65,6 @@ public class MedicineManageServiceImpl {
         }
         Medicine drug = form.toMedicine();
         drug.setDrugId(id);
-        if (medicines.selectCount(new QueryWrapper<Medicine>().eq("drug_code", drug.getDrugCode())
-                .ne(id != null, "drug_id", id)) > 0) {
-            throw new BizException(BIZ_ALREADY_EXISTS, "药品编码已存在");
-        }
         return drug;
     }
 
@@ -73,11 +75,17 @@ public class MedicineManageServiceImpl {
         }
     }
 
+    /**
+     * 方法描述: 校验单批次效期后增加库存并记录流水
+     * @param drugId 药品 ID
+     * @param form 入库数量及可选采购信息
+     * @param empId 操作药师员工 ID
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: void
+     **/
     @Transactional(rollbackFor = Exception.class)
     public void inbound(Long drugId, MedicineForm.Inbound form, Long empId) {
-        if (form.quantity() == null || form.quantity() <= 0) {
-            throw new BizException(PARAM_INVALID, "入库数量必须为正数");
-        }
         Medicine current = lock(medicines, drugId);
         checkExpiry(current, form.expiryDate());
         UpdateWrapper<Medicine> update = new UpdateWrapper<>();
@@ -93,13 +101,19 @@ public class MedicineManageServiceImpl {
         change(current, update, form.quantity(), INBOUND, empId, form.remark());
     }
 
+    /**
+     * 方法描述: 比较实盘数量与锁定库存，按差额校准库存并记录流水
+     * @param drugId 药品 ID
+     * @param form 实盘目标库存及备注
+     * @param empId 操作药师员工 ID
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: void
+     **/
     @Transactional(rollbackFor = Exception.class)
     public void adjust(Long drugId, MedicineForm.Adjust form, Long empId) {
-        if ((form.targetStockQty() == null) == (form.deltaQty() == null)) {
-            throw new BizException(PARAM_INVALID, "目标库存和调整量须且仅须填写一项");
-        }
         Medicine current = lock(medicines, drugId);
-        long delta = form.deltaQty() != null ? form.deltaQty() : (long) form.targetStockQty() - current.getStockQty();
+        long delta = (long) form.targetStockQty() - current.getStockQty();
         change(current, new UpdateWrapper<>(), delta, STOCKTAKE, empId, form.remark());
     }
 

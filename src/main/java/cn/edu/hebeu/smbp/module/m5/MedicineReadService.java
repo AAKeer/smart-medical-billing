@@ -37,6 +37,14 @@ public class MedicineReadService {
 
     public record Warnings(List<Medicine> lowStock, List<Medicine> highStock, List<Medicine> expiring) {}
 
+    /**
+     * 方法描述: 分页查询药品，医生仅可查看有库存且在售有效的药品
+     * @param query 药品筛选条件与分页参数
+     * @param doctor 是否按医生权限查询
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 药品分页结果
+     **/
     public PageResult<Medicine> search(Search query, boolean doctor) {
         QueryWrapper<Medicine> filter = new QueryWrapper<Medicine>()
                 .like(StringUtils.hasText(query.drugCode), "drug_code", query.drugCode)
@@ -52,11 +60,25 @@ public class MedicineReadService {
         return PageResult.from(medicines.selectPage(query.toPage(), filter));
     }
 
+    /**
+     * 方法描述: 按操作时间和流水 ID 倒序分页查询库存流水
+     * @param drugId 药品 ID
+     * @param query 分页参数
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 库存流水分页结果
+     **/
     public PageResult<MedicineStockLog> stockLogs(Long drugId, PageQuery query) {
         return PageResult.from(logs.selectPage(query.toPage(), new QueryWrapper<MedicineStockLog>()
                 .eq("drug_id", drugId).orderByDesc("created_at", "log_id")));
     }
 
+    /**
+     * 方法描述: 按库存上下限和未来 30 天的效期阈值筛选药品
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 低库存、超上限及近效期或过期药品列表
+     **/
     @Transactional(readOnly = true)
     public Warnings warnings() {
         return new Warnings(

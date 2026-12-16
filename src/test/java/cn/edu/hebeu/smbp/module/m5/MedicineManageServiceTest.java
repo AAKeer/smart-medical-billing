@@ -9,6 +9,7 @@ import cn.edu.hebeu.smbp.mapper.MedicineStockLogMapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DuplicateKeyException;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -68,15 +69,25 @@ class MedicineManageServiceTest {
     }
 
     @Test
-    void rejectsInvalidLimitsAndDuplicateCodes() {
+    void rejectsInvalidLimits() {
         var invalid = form();
         invalid.setMaxStock(0);
         assertEquals(BIZ_RULE_INVALID, assertThrows(BizException.class,
                 () -> service.create(invalid, 7L)).getErrorCode());
-        when(drugs.selectCount(any())).thenReturn(1L);
-        assertEquals(BIZ_ALREADY_EXISTS, assertThrows(BizException.class,
-                () -> service.create(form(), 7L)).getErrorCode());
         verify(drugs, never()).insert(any(Medicine.class));
+    }
+
+    @Test
+    void duplicateCodePropagatesWithoutPrecheck() {
+        var conflict = new DuplicateKeyException("uk_drug_code");
+        when(drugs.insert(any(Medicine.class))).thenThrow(conflict);
+        when(drugs.selectOne(any())).thenReturn(drug(2, 0));
+        when(drugs.updateById(any(Medicine.class))).thenThrow(conflict);
+
+        assertSame(conflict, assertThrows(DuplicateKeyException.class, () -> service.create(form(), 7L)));
+        assertSame(conflict, assertThrows(DuplicateKeyException.class, () -> service.update(2L, form())));
+        verify(drugs, never()).selectCount(any());
+        verifyNoInteractions(logs);
     }
 
     @Test
@@ -134,13 +145,12 @@ class MedicineManageServiceTest {
     }
 
     @Test
-    void rejectsUnchangedAndNegativeStock() {
+    void rejectsUnchangedStock() {
         when(drugs.selectOne(any())).thenReturn(drug(2, 3));
-        for (var adjust : new MedicineForm.Adjust[]{new MedicineForm.Adjust(3, null, null),
-                new MedicineForm.Adjust(null, 0, null), new MedicineForm.Adjust(null, -4, null)}) {
-            assertEquals(BIZ_RULE_INVALID, assertThrows(BizException.class,
-                    () -> service.adjust(2L, adjust, 7L)).getErrorCode());
-        }
+        var adjust = new MedicineForm.Adjust(3, null);
+        assertEquals(BIZ_RULE_INVALID, assertThrows(BizException.class,
+                () -> service.adjust(2L, adjust, 7L)).getErrorCode());
+        verify(drugs, never()).update(isNull(), any());
         verifyNoInteractions(logs);
     }
 
@@ -149,7 +159,7 @@ class MedicineManageServiceTest {
         when(drugs.selectOne(any())).thenReturn(drug(2, 3));
         when(drugs.update(isNull(), any())).thenReturn(0, 1);
         when(logs.insert(any(MedicineStockLog.class))).thenReturn(1);
-        var adjust = new MedicineForm.Adjust(1, null, "盘亏");
+        var adjust = new MedicineForm.Adjust(1, "盘亏");
         assertEquals(CONCURRENT_CONFLICT, assertThrows(BizException.class,
                 () -> service.adjust(2L, adjust, 7L)).getErrorCode());
         verifyNoInteractions(logs);

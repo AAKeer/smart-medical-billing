@@ -28,6 +28,13 @@ public class MedicineStockServiceImpl implements MedicineStockApi, MedicineQuery
     private final MedicineMapper medicines;
     private final MedicineStockLogMapper logs;
 
+    /**
+     * 方法描述: 查询药品价格、库存、效期及医保信息
+     * @param drugId 药品 ID
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 药品快照
+     **/
     @Override
     public MedicineSnapshot getMedicineSnapshot(Long drugId) {
         Medicine drug = require(medicines.selectById(drugId));
@@ -36,6 +43,15 @@ public class MedicineStockServiceImpl implements MedicineStockApi, MedicineQuery
                 drug.getIsReimbursable(), drug.getReimburseRatio(), drug.getStatus());
     }
 
+    /**
+     * 方法描述: 按药品 ID 升序锁定并核验药品，扣减开方库存并记录流水
+     * @param rxId 处方 ID
+     * @param items 处方药品及扣减数量
+     * @param doctorEmpId 开方医生员工 ID
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: void
+     **/
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deductStockForRx(Long rxId, List<StockChangeItemDTO> items, Long doctorEmpId) {
@@ -43,7 +59,8 @@ public class MedicineStockServiceImpl implements MedicineStockApi, MedicineQuery
             throw new BizException(PARAM_INVALID, "缺少开方医生");
         }
         quantities(rxId, items).forEach((id, qty) -> {
-            checkSale(lock(medicines, id));
+            Medicine locked = lock(medicines, id);
+            checkSale(locked);
             int rows = medicines.update(null, new UpdateWrapper<Medicine>()
                     .setSql("stock_qty = stock_qty - {0}", qty)
                     .eq("drug_id", id).eq("status", BizStatus.ENABLE)
@@ -51,10 +68,21 @@ public class MedicineStockServiceImpl implements MedicineStockApi, MedicineQuery
             if (rows == 0) {
                 throw new BizException(RESOURCE_INSUFFICIENT, "药品库存不足");
             }
-            logChange(logs, require(medicines.selectById(id)), RX_DEDUCT, -qty, rxId, doctorEmpId, null);
+            locked.setStockQty(locked.getStockQty() - qty);
+            logChange(logs, locked, RX_DEDUCT, -qty, rxId, doctorEmpId, null);
         });
     }
 
+    /**
+     * 方法描述: 按药品 ID 升序回补作废或退费处方的库存并记录流水
+     * @param rxId 处方 ID
+     * @param items 处方药品及回补数量
+     * @param operatorId 操作员工 ID，系统自动回补时可为空
+     * @param remark 回补备注
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: void
+     **/
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void restoreStockForRx(Long rxId, List<StockChangeItemDTO> items, Long operatorId, String remark) {
