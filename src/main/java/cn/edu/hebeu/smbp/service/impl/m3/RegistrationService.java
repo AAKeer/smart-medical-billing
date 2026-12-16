@@ -34,7 +34,7 @@ import static cn.edu.hebeu.smbp.service.impl.m3.RegistrationApiService.transitio
 @Service
 @RequiredArgsConstructor
 public class RegistrationService {
-    private static final List<Integer> CONFLICT_STATUSES = List.of(UNPAID, WAIT_VISIT, VISITED, CANCEL_WAIT_REFUND);
+    private static final List<Integer> CONFLICT_STATUSES = List.of(UNPAID, WAIT_VISIT);
     private final PatientService patients;
     private final RegistrationMapper registrations;
     private final RegistrationReadMapper reads;

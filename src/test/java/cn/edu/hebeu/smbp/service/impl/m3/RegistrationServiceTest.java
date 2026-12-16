@@ -12,6 +12,8 @@ import cn.edu.hebeu.smbp.vo.m3.RegistrationVO;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -72,13 +74,27 @@ class RegistrationServiceTest {
         service.book(2L, 3L, null);
         var order = inOrder(patients, reads, slots, mapper);
         order.verify(patients).lock(2L);
-        order.verify(reads).conflict(2L, slot.getWorkDate(), 1, null, List.of(UNPAID, WAIT_VISIT, VISITED, CANCEL_WAIT_REFUND));
+        order.verify(reads).conflict(2L, slot.getWorkDate(), 1, null, List.of(UNPAID, WAIT_VISIT));
         order.verify(slots).deductSlot(3L);
         order.verify(mapper).selectOne(argThat(w -> w.getSqlSegment().contains("queue_no DESC")));
         order.verify(mapper).insert(argThat((Registration r) -> r.getQueueNo() == 7 && r.getStatus() == UNPAID
                 && r.getRegNo().startsWith("REG") && r.getRegChannel() == ONLINE && r.getOperatorId() == null
                 && r.getPayExpireAt().isAfter(LocalDateTime.now().plusMinutes(14))
                 && r.getPayExpireAt().isBefore(LocalDateTime.now().plusMinutes(15).plusSeconds(1))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {VISITED, CANCEL_WAIT_REFUND})
+    void visitedOrPendingRefundDoesNotBlockSameSlot(int existingStatus) {
+        reg.setStatus(existingStatus);
+        reg.setQueueNo(3);
+        when(reads.conflict(eq(2L), eq(slot.getWorkDate()), eq(1), isNull(), any()))
+                .thenAnswer(inv -> inv.<List<Integer>>getArgument(4).contains(existingStatus));
+
+        service.book(2L, 3L, null);
+
+        verify(slots).deductSlot(3L);
+        verify(mapper).insert(argThat((Registration r) -> r.getQueueNo() == 4 && r.getStatus() == UNPAID));
     }
 
     @Test
@@ -112,7 +128,7 @@ class RegistrationServiceTest {
         var order = inOrder(patients, mapper, reads, slots);
         order.verify(patients).lock(2L);
         order.verify(mapper).selectOne(argThat(w -> w.getSqlSegment().contains("FOR UPDATE")));
-        order.verify(reads).conflict(eq(2L), any(), eq(1), eq(7L), any());
+        order.verify(reads).conflict(2L, slot.getWorkDate(), 1, 7L, List.of(UNPAID, WAIT_VISIT));
         order.verify(slots).releaseSlot(3L);
         order.verify(slots).deductSlot(5L);
         order.verify(mapper).update(isNull(), argThat(w -> w.getSqlSegment().contains("pay_expire_at > NOW()")
