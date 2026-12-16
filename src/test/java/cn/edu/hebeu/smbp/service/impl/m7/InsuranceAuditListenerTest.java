@@ -9,6 +9,10 @@ import cn.edu.hebeu.smbp.vo.m6.AuditBillingContextVO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
@@ -17,6 +21,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.sql.Connection;
+import javax.sql.DataSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -79,6 +85,43 @@ class InsuranceAuditListenerTest {
         verifyNoInteractions(billing);
         verify(alerts, never()).insert(any(InsuranceAuditAlert.class));
     }
+
+    @Test
+    void springDispatchesOnlyAfterCommitAndUsesAnotherConnection() throws Exception {
+        DataSource source = mock();
+        Connection cancelled = mock();
+        Connection payment = mock();
+        Connection audit = mock();
+        when(source.getConnection()).thenReturn(cancelled, payment, audit);
+        var transactions = new TransactionTemplate(new DataSourceTransactionManager(source));
+        when(billing.loadAuditBillingContext(7L)).thenThrow(new IllegalStateException());
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.register(Events.class);
+            context.registerBean(InsuranceAuditListener.class,
+                    () -> new InsuranceAuditListener(transactions, locks, alerts, billing));
+            context.refresh();
+            context.publishEvent(event);
+            transactions.executeWithoutResult(tx -> {
+                context.publishEvent(event);
+                tx.setRollbackOnly();
+            });
+            verify(cancelled).rollback();
+            transactions.executeWithoutResult(tx -> {
+                context.publishEvent(event);
+                verifyNoInteractions(locks, billing);
+            });
+            var order = inOrder(payment, locks, billing, audit);
+            order.verify(payment).commit();
+            order.verify(locks).lockPayment(7L);
+            order.verify(billing).loadAuditBillingContext(7L);
+            order.verify(audit).rollback();
+            verify(payment, never()).rollback();
+        }
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    @EnableTransactionManagement
+    static class Events {}
 
     @Test
     void failureRollsBackOnlyAudit() throws Exception {
