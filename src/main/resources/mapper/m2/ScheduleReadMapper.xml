@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.edu.hebeu.smbp.module.m2.ScheduleReadMapper">
+    <sql id="schedule">
+        SELECT s.schedule_id, s.doctor_id, e.full_name AS doctor_name, s.dept_id, d.dept_name,
+               s.work_date, s.time_slot, s.reg_fee, s.total_slots, s.remaining_slots, s.status
+        FROM doctor_schedule s
+        JOIN employee e ON e.emp_id = s.doctor_id
+        JOIN department d ON d.dept_id = s.dept_id
+    </sql>
+
+    <select id="snapshot" resultType="cn.edu.hebeu.smbp.api.m2.ScheduleSlotSnapshot">
+        <include refid="schedule"/>
+        WHERE s.schedule_id = #{id}
+    </select>
+
+    <select id="available" resultType="cn.edu.hebeu.smbp.api.m2.ScheduleSlotSnapshot">
+        <include refid="schedule"/>
+        WHERE s.status = #{open} AND s.remaining_slots > 0 AND s.work_date >= #{today}
+        <if test="deptId != null">AND s.dept_id = #{deptId}</if>
+        <if test="workDate != null">AND s.work_date = #{workDate}</if>
+        <if test="doctorId != null">AND s.doctor_id = #{doctorId}</if>
+        ORDER BY s.work_date, s.time_slot, s.schedule_id
+    </select>
+
+    <select id="hasPending" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM doctor_schedule s JOIN registration r ON r.schedule_id = s.schedule_id
+            WHERE s.doctor_id = #{doctorId} AND r.status IN (#{unpaid}, #{waiting})
+        )
+    </select>
+
+    <select id="activeDoctor" resultType="long">
+        SELECT e.emp_id FROM employee e
+        STRAIGHT_JOIN sys_user u ON u.user_id = e.user_id
+        STRAIGHT_JOIN sys_role r ON r.role_id = u.role_id
+        WHERE e.emp_id = #{id} AND e.status = #{enabled} AND u.status = #{enabled}
+          AND r.status = #{enabled} AND r.role_code = #{role}
+        FOR SHARE
+    </select>
+</mapper>
