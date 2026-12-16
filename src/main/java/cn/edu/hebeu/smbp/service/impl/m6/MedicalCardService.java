@@ -138,6 +138,27 @@ public class MedicalCardService {
         return balance;
     }
 
+    @Transactional(rollbackFor = Exception.class)
+    void consume(Long cardId, PaymentOrder order) {
+        MedicalCard card = lock(cardId);
+        if (!card.getPatientId().equals(order.getPatientId())) throw new BizException(ACCOUNT_DISABLED_OR_FORBIDDEN);
+        requireStatus(card, NORMAL);
+        post(card, CardTxnType.CONSUME, order.getSelfPayAmount(), order.getPayId(), order.getCashierId());
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    void refund(PaymentOrder order, Long operator) {
+        MedicalCardTxn debit = transactions.selectOne(new QueryWrapper<MedicalCardTxn>()
+                .eq("pay_id", order.getPayId()).eq("txn_type", CardTxnType.CONSUME));
+        if (debit == null || debit.getAmount().compareTo(order.getSelfPayAmount()) != 0) {
+            throw new BizException(BIZ_RULE_INVALID, "原卡消费流水缺失或金额不符");
+        }
+        MedicalCard card = lock(debit.getCardId());
+        if (!card.getPatientId().equals(order.getPatientId())) throw new BizException(ACCOUNT_DISABLED_OR_FORBIDDEN);
+        if (card.getStatus() == CANCELLED) throw new BizException(BIZ_STATUS_INVALID);
+        post(card, CardTxnType.REFUND_IN, debit.getAmount(), order.getPayId(), operator);
+    }
+
     private MedicalCard lock(Long cardId) {
         MedicalCard card = cards.selectOne(new QueryWrapper<MedicalCard>().eq("card_id", cardId).last("FOR UPDATE"));
         if (card == null) throw new BizException(NOT_FOUND, "医疗卡不存在");
