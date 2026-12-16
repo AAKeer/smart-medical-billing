@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.edu.hebeu.smbp.mapper.m6.BillingReadMapper">
+    <select id="billOwner" resultType="long">
+        SELECT r.patient_id FROM registration r
+        <choose>
+            <when test="bizType == 1">WHERE r.reg_id = #{bizId}</when>
+            <when test="bizType == 2">
+                JOIN medical_record m ON m.reg_id = r.reg_id
+                JOIN prescription x ON x.record_id = m.record_id WHERE x.rx_id = #{bizId}
+            </when>
+            <otherwise>
+                JOIN medical_record m ON m.reg_id = r.reg_id
+                JOIN exam_order e ON e.record_id = m.record_id WHERE e.exam_id = #{bizId}
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="lockRegistrationPatient" resultType="long">
+        SELECT patient_id FROM patient
+        WHERE patient_id = (SELECT patient_id FROM registration WHERE reg_id = #{regId})
+        FOR UPDATE
+    </select>
+
+    <select id="businessStatus" resultType="int">
+        SELECT COALESCE(r.status, x.status, e.status)
+        FROM payment_order p
+        LEFT JOIN registration r ON r.reg_id = p.reg_id
+        LEFT JOIN prescription x ON x.rx_id = p.rx_id
+        LEFT JOIN exam_order e ON e.exam_id = p.exam_id
+        WHERE p.pay_id = #{payId}
+    </select>
+
+    <select id="pending" resultType="cn.edu.hebeu.smbp.vo.m6.PendingBillVO">
+        SELECT b.*, r.patient_id, pt.full_name, d.dept_name, emp.full_name AS doctor_name
+        FROM (
+            SELECT 1 AS biz_type, reg_id AS biz_id, reg_no AS biz_no, reg_id, reg_fee AS total_amount,
+                   created_at, pay_expire_at, '挂号' AS item_name
+            FROM registration WHERE status = 0 AND pay_expire_at > NOW()
+            UNION ALL
+            SELECT 2, x.rx_id, x.rx_no, m.reg_id, x.total_amount, x.created_at, x.expire_at,
+                   (SELECT GROUP_CONCAT(drug.drug_name ORDER BY i.drug_id SEPARATOR '、')
+                    FROM prescription_item i JOIN medicine drug ON drug.drug_id = i.drug_id WHERE i.rx_id = x.rx_id)
+            FROM prescription x JOIN medical_record m ON m.record_id = x.record_id
+            WHERE x.status = 0 AND x.expire_at > NOW()
+            UNION ALL
+            SELECT 3, e.exam_id, e.exam_no, m.reg_id, e.total_amount, e.created_at, NULL, t.item_name
+            FROM exam_order e JOIN medical_record m ON m.record_id = e.record_id
+            JOIN medical_item t ON t.item_id = e.item_id WHERE e.status = 0
+        ) b
+        JOIN registration r ON r.reg_id = b.reg_id
+        JOIN patient pt ON pt.patient_id = r.patient_id
+        JOIN doctor_schedule s ON s.schedule_id = r.schedule_id
+        JOIN department d ON d.dept_id = s.dept_id
+        JOIN employee emp ON emp.emp_id = s.doctor_id
+        <where>
+            <if test="patientId != null">r.patient_id = #{patientId}</if>
+            <if test="bizType != null">AND b.biz_type = #{bizType}</if>
+        </where>
+        ORDER BY b.created_at DESC, b.biz_type, b.biz_id DESC
+    </select>
+
+    <select id="orders" resultType="cn.edu.hebeu.smbp.vo.m6.BillingOrderVO">
+        SELECT p.*, pt.full_name AS patient_name, COALESCE(r.status, x.status, e.status) AS biz_status,
+               COALESCE(p.reg_id, p.rx_id, p.exam_id) AS biz_id,
+               f.refund_no, f.refund_amount, f.refunded_at, f.operator_id
+        FROM payment_order p
+        JOIN patient pt ON pt.patient_id = p.patient_id
+        LEFT JOIN registration r ON r.reg_id = p.reg_id
+        LEFT JOIN prescription x ON x.rx_id = p.rx_id
+        LEFT JOIN exam_order e ON e.exam_id = p.exam_id
+        LEFT JOIN refund_record f ON f.pay_id = p.pay_id
+        <where>
+            <if test="q.patientId != null">p.patient_id = #{q.patientId}</if>
+            <if test="q.bizType != null">AND p.biz_type = #{q.bizType}</if>
+            <if test="q.status != null">AND p.status = #{q.status}</if>
+            <if test="q.payNo != null">AND p.pay_no = #{q.payNo}</if>
+        </where>
+        ORDER BY p.paid_at DESC, p.pay_id DESC
+    </select>
+
+    <select id="audit" resultType="cn.edu.hebeu.smbp.vo.m6.AuditBillingContextVO">
+        SELECT p.pay_id, p.patient_id, p.biz_type, COALESCE(p.reg_id, p.rx_id, p.exam_id) AS biz_id,
+               p.total_amount, p.insurance_amount, p.personal_account_amount, p.self_pay_amount,
+               COUNT(h.pay_id) AS recent24hPayCount, COUNT(DISTINCT s.dept_id) AS distinctDeptCount24h,
+               EXISTS (
+                   SELECT 1 FROM payment_order other
+                   WHERE other.patient_id = p.patient_id AND other.pay_id != p.pay_id AND other.status = 1
+                     AND other.paid_at >= DATE(p.paid_at) AND other.paid_at &lt;= p.paid_at
+                     AND (EXISTS (
+                         SELECT 1 FROM exam_order a JOIN exam_order b ON b.item_id = a.item_id
+                         WHERE a.exam_id = p.exam_id AND b.exam_id = other.exam_id
+                     ) OR EXISTS (
+                         SELECT 1 FROM prescription_item a JOIN prescription_item b ON b.drug_id = a.drug_id
+                         WHERE a.rx_id = p.rx_id AND b.rx_id = other.rx_id
+                     ))
+               ) AS duplicateItemHit
+        FROM payment_order p
+        LEFT JOIN payment_order h ON h.patient_id = p.patient_id AND h.status = 1
+            AND h.paid_at > p.paid_at - INTERVAL 24 HOUR AND h.paid_at &lt;= p.paid_at
+        LEFT JOIN prescription x ON x.rx_id = h.rx_id
+        LEFT JOIN exam_order e ON e.exam_id = h.exam_id
+        LEFT JOIN medical_record m ON m.record_id = COALESCE(x.record_id, e.record_id)
+        LEFT JOIN registration r ON r.reg_id = COALESCE(h.reg_id, m.reg_id)
+        LEFT JOIN doctor_schedule s ON s.schedule_id = r.schedule_id
+        WHERE p.pay_id = #{payId}
+        GROUP BY p.pay_id
+    </select>
+</mapper>
