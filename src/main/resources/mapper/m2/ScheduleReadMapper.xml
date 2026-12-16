@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="cn.edu.hebeu.smbp.module.m2.ScheduleReadMapper">
+<mapper namespace="cn.edu.hebeu.smbp.mapper.m2.ScheduleReadMapper">
     <sql id="schedule">
         SELECT s.schedule_id, s.doctor_id, e.full_name AS doctor_name, s.dept_id, d.dept_name,
                s.work_date, s.time_slot, s.reg_fee, s.total_slots, s.remaining_slots, s.status
@@ -9,12 +9,12 @@
         JOIN department d ON d.dept_id = s.dept_id
     </sql>
 
-    <select id="snapshot" resultType="cn.edu.hebeu.smbp.api.m2.ScheduleSlotSnapshot">
+    <select id="snapshot" resultType="cn.edu.hebeu.smbp.dto.m2.ScheduleSlotSnapshot">
         <include refid="schedule"/>
         WHERE s.schedule_id = #{id}
     </select>
 
-    <select id="available" resultType="cn.edu.hebeu.smbp.api.m2.ScheduleSlotSnapshot">
+    <select id="available" resultType="cn.edu.hebeu.smbp.dto.m2.ScheduleSlotSnapshot">
         <include refid="schedule"/>
         WHERE s.status = #{open} AND s.remaining_slots > 0 AND s.work_date >= #{today}
         <if test="deptId != null">AND s.dept_id = #{deptId}</if>
