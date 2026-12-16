@@ -82,7 +82,7 @@ public class PrescriptionPharmacyFacadeImpl implements PrescriptionPharmacyApi {
     }
 
     /**
-     * 方法描述: 将退回处方置为待退费并记录审方原因
+     * 方法描述: 校验退回原因并将处方置为待退费
      * @param rxId 处方主键
      * @param pharmacistEmpId 药师员工编号
      * @param reason 退回原因
@@ -99,8 +99,7 @@ public class PrescriptionPharmacyFacadeImpl implements PrescriptionPharmacyApi {
             throw new BizException(BIZ_STATUS_INVALID);
         }
         changed(prescriptions.update(null, pending(rxId).set("status", RxStatus.REJECTED_WAIT_REFUND)));
-        log.info("审方退回 rxId={} pharmacist={} reason={}", rxId, pharmacistEmpId,
-                reason.replaceAll("[\\p{Cntrl}\\p{N}]+", "*").replaceAll("(?i)(密码|password).*", "***"));
+        log.info("审方退回 rxId={} pharmacistEmpId={}", rxId, pharmacistEmpId);
     }
 
     private UpdateWrapper<Prescription> pending(Long id) {

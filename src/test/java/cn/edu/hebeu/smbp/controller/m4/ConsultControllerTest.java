@@ -66,9 +66,11 @@ class ConsultControllerTest {
             assertTrue(config.hasStatement(ns + method.getName()));
         }
         var audit = config.getMappedStatement(ns + "audit");
-        for (int type : List.of(1, 2, 3)) {
+        for (int type : List.of(2, 3)) {
             var sql = audit.getBoundSql(Map.of("bizType", type, "bizId", 1L)).getSql();
-            assertTrue(sql.contains(List.of("LEFT JOIN medical_record", "FROM prescription", "FROM exam_order").get(type - 1)));
+            assertTrue(sql.contains(type == 2 ? "FROM prescription" : "FROM exam_order"));
+            assertTrue(sql.contains(type == 2 ? "x.rx_id" : "a.exam_id"));
+            assertFalse(sql.contains("r.reg_fee"));
         }
         assertTrue(config.getMappedStatement(ns + "items").getBoundSql(1L).getSql().contains("ORDER BY i.drug_id"));
     }

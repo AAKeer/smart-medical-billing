@@ -59,27 +59,20 @@
             <when test="bizType == 2">
                 x.rx_no AS biz_no, x.total_amount AS biz_total_amount, x.created_at AS biz_created_at
                 FROM prescription x JOIN medical_record m ON m.record_id = x.record_id
-                <include refid="patient"/>
             </when>
             <when test="bizType == 3">
                 a.exam_no AS biz_no, a.total_amount AS biz_total_amount, a.created_at AS biz_created_at,
                 t.item_name AS exam_item_name, a.quantity AS exam_quantity, a.result_content AS exam_result_content
                 FROM exam_order a JOIN medical_item t ON t.item_id = a.item_id
                 JOIN medical_record m ON m.record_id = a.record_id
-                <include refid="patient"/>
             </when>
-            <otherwise>
-                r.reg_no AS biz_no, r.reg_fee AS biz_total_amount, r.created_at AS biz_created_at
-                FROM registration r JOIN patient p ON p.patient_id = r.patient_id
-                LEFT JOIN medical_record m ON m.reg_id = r.reg_id
-            </otherwise>
         </choose>
+        <include refid="patient"/>
         <include refid="doctor"/>
         JOIN department d ON d.dept_id = s.dept_id
         WHERE <choose>
             <when test="bizType == 2">x.rx_id</when>
             <when test="bizType == 3">a.exam_id</when>
-            <otherwise>r.reg_id</otherwise>
         </choose> = #{bizId}
     </select>
 </mapper>

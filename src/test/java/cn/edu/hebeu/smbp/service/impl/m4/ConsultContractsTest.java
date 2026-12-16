@@ -9,6 +9,9 @@ import cn.edu.hebeu.smbp.entity.*;
 import cn.edu.hebeu.smbp.mapper.*;
 import cn.edu.hebeu.smbp.mapper.m4.ConsultReadMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -44,6 +47,27 @@ class ConsultContractsTest {
     }
 
     @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void rejectionLogsOnlyBusinessIds(CapturedOutput output) {
+        var row = new Prescription();
+        row.setStatus(1);
+        when(rx.selectOne(any())).thenReturn(row);
+        when(rx.update(isNull(), any())).thenReturn(1);
+        pharmacy.rejectRxForModify(7L, 2L, "privateReviewText");
+        assertTrue(output.getAll().contains("rxId=7 pharmacistEmpId=2"));
+        assertFalse(output.getAll().contains("privateReviewText"));
+    }
+
+    @Test
+    void rejectionStillRequiresReasonBeforeLocking() {
+        for (String reason : new String[]{null, "", "  "}) {
+            var error = assertThrows(BizException.class, () -> pharmacy.rejectRxForModify(7L, 2L, reason));
+            assertEquals(1001, error.getErrorCode().getCode());
+        }
+        verifyNoInteractions(rx);
+    }
+
+    @Test
     void dispensedCannotBeRejectedOrRefunded() {
         var row = new Prescription();
         row.setStatus(2);
@@ -68,7 +92,7 @@ class ConsultContractsTest {
     }
 
     @Test
-    void queueAndAuditMaskNames() {
+    void queueMasksNames() {
         var row = new PaidPrescriptionVO();
         row.setFullName("张小明");
         row.setDoctorName("王五");
@@ -78,8 +102,12 @@ class ConsultContractsTest {
         assertEquals(1, pharmacy.listPaidRxForDispense(1, 10, null).getTotal());
         assertEquals("张*明", row.getFullName());
         assertEquals("王*", row.getDoctorName());
+    }
+
+    @Test
+    void auditMasksPrescriptionAndExamDetails() {
         var audit = new ConsultAuditReadService(reads);
-        for (int type : List.of(1, 2, 3)) {
+        for (int type : List.of(2, 3)) {
             var detail = new ReadonlyConsultDetailVO();
             detail.setMaskedPatientName("张小明");
             when(reads.audit(type, 6L)).thenReturn(detail);
@@ -87,6 +115,15 @@ class ConsultContractsTest {
             assertEquals(type, detail.getBizType());
         }
         verify(reads).items(6L);
-        assertThrows(BizException.class, () -> audit.getReadonlyConsultDetail(4, 6L));
+    }
+
+    @Test
+    void registrationAndUnknownTypesAreRejectedBeforeQuery() {
+        var audit = new ConsultAuditReadService(reads);
+        for (int type : List.of(1, 0, -1, 4)) {
+            var error = assertThrows(BizException.class, () -> audit.getReadonlyConsultDetail(type, 6L));
+            assertEquals(1001, error.getErrorCode().getCode());
+        }
+        verifyNoInteractions(reads);
     }
 }

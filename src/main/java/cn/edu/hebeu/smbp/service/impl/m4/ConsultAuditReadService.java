@@ -20,7 +20,7 @@ public class ConsultAuditReadService implements ConsultAuditReadApi {
 
     /**
      * 方法描述: 按复核业务类型读取对应单据及关联病历
-     * @param bizType 挂号、处方或检查
+     * @param bizType 处方（2）或检查（3）
      * @param bizId 业务主键
      * @author: 刘斌
      * @date: 2026/12/16 12:00
@@ -30,7 +30,7 @@ public class ConsultAuditReadService implements ConsultAuditReadApi {
     @Transactional(readOnly = true)
     public ReadonlyConsultDetailVO getReadonlyConsultDetail(int bizType, Long bizId) {
         checkId(bizId);
-        if (bizType != REGISTRATION && bizType != PRESCRIPTION && bizType != EXAM) {
+        if (bizType != PRESCRIPTION && bizType != EXAM) {
             throw new BizException(PARAM_INVALID);
         }
         var detail = require(reads.audit(bizType, bizId));
