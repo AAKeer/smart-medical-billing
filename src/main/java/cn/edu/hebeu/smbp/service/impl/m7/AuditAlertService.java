@@ -17,6 +17,7 @@ import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 @Service
 public class AuditAlertService {
@@ -76,6 +77,9 @@ public class AuditAlertService {
      **/
     @Transactional(rollbackFor = Exception.class)
     public void review(Long alertId, ReviewRequest request, Long auditorId) {
+        if (!StringUtils.hasText(request.auditRemark())) {
+            throw new BizException(ErrorCode.BIZ_RULE_INVALID, "审核备注不能为空");
+        }
         int changed = alerts.update(null, new UpdateWrapper<InsuranceAuditAlert>()
                 .eq("alert_id", alertId).eq("audit_status", AuditStatus.PENDING)
                 .set("audit_status", request.auditStatus()).set("audit_remark", request.auditRemark().strip())

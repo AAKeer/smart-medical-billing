@@ -52,7 +52,10 @@ class InsuranceAuditListenerTest {
             "999.99,1,1,1,false,0,0",
             "30,1,1,1,true,3,85",
             "300,270,3,1,false,4,80",
-            "1000,900,3,3,true,4,80",
+            "300,270,2,3,false,1,80",
+            "1000,1,3,1,false,3,85",
+            "30,1,3,1,true,3,85",
+            "1000,900,3,3,true,3,85",
             "1000,0,3,3,true,0,0"
     })
     void rules(BigDecimal amount, BigDecimal account, int count, int depts, boolean duplicate, int type, int score) {

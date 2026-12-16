@@ -19,6 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 @Slf4j
@@ -70,7 +71,6 @@ public class InsuranceAuditListener {
 
         BigDecimal total = context.getTotalAmount();
         List<Risk> hits = new ArrayList<>();
-        // 按类型降序收集，首条决定主风险及其评分，保留全部命中依据。
         if (context.getRecent24hPayCount() >= 3) {
             hits.add(new Risk(AuditRiskType.HIGH_FREQUENCY, 80, "24小时内缴费至少3笔"));
         }
@@ -90,7 +90,10 @@ public class InsuranceAuditListener {
         if (hits.isEmpty()) {
             return;
         }
-        Risk primary = hits.get(0);
+        Risk primary = hits.stream()
+                .max(Comparator.comparingInt(Risk::score)
+                        .thenComparingInt(Risk::type))
+                .orElseThrow();
         InsuranceAuditAlert alert = new InsuranceAuditAlert();
         alert.setPayId(payId);
         alert.setRiskType(primary.type());

@@ -151,14 +151,31 @@ class M7ControllerTest {
             mvc.perform(get(path).with(login("CASHIER"))).andExpect(status().isForbidden());
             mvc.perform(get(path).with(login("ADMIN"))).andExpect(jsonPath("$.code").value(0));
         }
-        ValueOperations<String, String> values = mock();
-        when(redis.opsForValue()).thenReturn(values);
-        when(values.setIfAbsent(anyString(), eq("1"), any(java.time.Duration.class))).thenReturn(true);
+        allowReviewSubmission();
         for (String role : List.of("DOCTOR", "ADMIN")) {
             mvc.perform(post(ALERTS + "/2/review").with(login(role)).contentType("application/json").content(REVIEW))
                     .andExpect(status().is(role.equals("ADMIN") ? 200 : 403));
         }
         verify(audit).review(2L, new ReviewRequest(1, "通过"), 8L);
+    }
+
+    private void allowReviewSubmission() {
+        ValueOperations<String, String> values = mock();
+        when(redis.opsForValue()).thenReturn(values);
+        when(values.setIfAbsent(anyString(), eq("1"), any(java.time.Duration.class))).thenReturn(true);
+    }
+
+    @Test
+    void blankRemarkReturnsBusinessError() throws Exception {
+        allowReviewSubmission();
+        doCallRealMethod().when(audit).review(eq(2L), any(ReviewRequest.class), eq(8L));
+        for (String remark : List.of("null", "\"\"", "\"   \"")) {
+            mvc.perform(post(ALERTS + "/2/review").with(login("ADMIN")).contentType("application/json")
+                            .content(REVIEW.replace("\"通过\"", remark)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value(2006))
+                    .andExpect(jsonPath("$.message").value("审核备注不能为空"));
+        }
     }
 
     @Test
@@ -167,7 +184,7 @@ class M7ControllerTest {
             mvc.perform(get(ALERTS).with(login("ADMIN")).param(field, "101"))
                     .andExpect(jsonPath("$.code").value(1001));
         }
-        for (String body : List.of(REVIEW.replace("通过", " "), REVIEW.replace("1", "0"),
+        for (String body : List.of(REVIEW.replace("1", "3"), REVIEW.replace("1", "0"),
                 REVIEW.replace("通过", "x".repeat(201)))) {
             mvc.perform(post(ALERTS + "/2/review").with(login("ADMIN")).contentType("application/json").content(body))
                     .andExpect(jsonPath("$.code").value(1001));

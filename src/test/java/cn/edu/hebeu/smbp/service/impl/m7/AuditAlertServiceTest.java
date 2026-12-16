@@ -15,6 +15,7 @@ import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -62,6 +63,16 @@ class AuditAlertServiceTest {
             return call.getArgument(0);
         });
         assertEquals(10, service.page(query).getPageSize());
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"   ", "\t\n"})
+    void blankRemarkFailsBeforeUpdate(String remark) {
+        var error = assertThrows(BizException.class, () -> service.review(5L, new ReviewRequest(2, remark), 8L));
+        assertEquals(ErrorCode.BIZ_RULE_INVALID, error.getErrorCode());
+        assertEquals("审核备注不能为空", error.getMessage());
+        verifyNoInteractions(alerts);
     }
 
     @Test
