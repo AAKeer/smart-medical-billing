@@ -69,7 +69,7 @@ public class AuthService implements AccountProvisionApi {
         return passwords.encode(password);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(rollbackFor = Exception.class)
     public LoginVO login(LoginRequest req) {
         // 共享锁使并发停用或改角色的提交后删除晚于本次缓存写入。
         SysUser user = users.selectOne(new QueryWrapper<SysUser>().eq("username", req.username()).last("FOR SHARE"));

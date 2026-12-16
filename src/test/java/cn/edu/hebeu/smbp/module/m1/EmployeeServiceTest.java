@@ -21,7 +21,8 @@ class EmployeeServiceTest {
     final AuthService auth = mock();
     final ScheduleSlotApi schedules = mock();
     final StringRedisTemplate redis = mock();
-    final EmployeeService service = new EmployeeService(employees, mock(), users, roles, auth,
+    final DepartmentMapper departments = mock();
+    final EmployeeService service = new EmployeeService(employees, departments, users, roles, auth,
             new AuthCache(redis, new ObjectMapper()), schedules);
 
     @BeforeEach
@@ -89,6 +90,32 @@ class EmployeeServiceTest {
     void cannotAssignPatient() {
         assertThrows(BizException.class, () -> service.assignRole(5L, "PATIENT"));
         verify(users, never()).update(isNull(), any());
+    }
+
+    @Test
+    void createRequiresEnabledDepartmentAndLinksAccount() {
+        var req = new EmployeeController.CreateEmployee();
+        req.setDeptId(4L);
+        req.setEmpNo("E01");
+        req.setRoleCode("CASHIER");
+        req.setFullName("张明");
+        req.setPhone("13812345678");
+        req.setGender(1);
+        req.setUsername("cash");
+        req.setPassword("secret");
+        Department dept = new Department();
+        dept.setStatus(0);
+        when(departments.selectOne(any())).thenReturn(dept);
+        assertThrows(BizException.class, () -> service.createEmployee(req));
+        verifyNoInteractions(auth);
+        dept.setStatus(1);
+        when(auth.createAccount(eq("cash"), eq("secret"), any(SysRole.class))).thenReturn(81L);
+        when(employees.insert(any(Employee.class))).thenReturn(1);
+        var result = service.createEmployee(req);
+        assertEquals(81L, result.userId());
+        assertEquals("张*", result.fullName());
+        assertEquals("138****5678", result.phone());
+        verify(employees).insert(argThat((Employee e) -> e.getUserId() == 81L && e.getStatus() == 1));
     }
 
     @Test

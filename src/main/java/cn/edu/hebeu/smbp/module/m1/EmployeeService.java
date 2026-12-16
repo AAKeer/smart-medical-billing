@@ -66,7 +66,8 @@ public class EmployeeService {
     }
 
     private void applyForm(Employee emp, EmployeeForm req) {
-        Department dept = departments.selectById(req.getDeptId());
+        Department dept = departments.selectOne(new QueryWrapper<Department>()
+                .eq("dept_id", req.getDeptId()).last("FOR SHARE"));
         if (dept == null || dept.getStatus() != ENABLE) throw new BizException(BIZ_RULE_INVALID, "科室无效");
         emp.setDeptId(req.getDeptId());
         emp.setFullName(req.getFullName());

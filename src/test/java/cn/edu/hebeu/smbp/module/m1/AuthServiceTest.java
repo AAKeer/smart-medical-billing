@@ -97,6 +97,16 @@ class AuthServiceTest {
     }
 
     @Test
+    void loginLockUsesWritableTransaction() throws Exception {
+        var method = AuthService.class.getMethod("login", LoginRequest.class);
+        var tx = method.getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        assertNotNull(tx);
+        assertFalse(tx.readOnly());
+        auth.login(req);
+        verify(users).selectOne(argThat(query -> query.getSqlSegment().endsWith("FOR SHARE")));
+    }
+
+    @Test
     void loginWritesFilterCompatibleCache() throws Exception {
         assertEquals(9L, auth.login(req).empId());
         var expected = new AuthCacheUser(7L, "test", "DOCTOR", 1, 1, 9L, null);
