@@ -6,6 +6,7 @@ import cn.edu.hebeu.smbp.dto.m3.PatientRequests.*;
 import cn.edu.hebeu.smbp.entity.Patient;
 import cn.edu.hebeu.smbp.mapper.PatientMapper;
 import cn.edu.hebeu.smbp.service.m1.AccountProvisionApi;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.junit.jupiter.api.Test;
 
@@ -64,6 +65,31 @@ class PatientServiceTest {
         assertEquals("110***********1234", detail.idCard());
         assertEquals(detail, service.search(new PatientQuery()).getRecords().get(0));
         assertThrows(BizException.class, () -> service.detail(2L));
+    }
+
+    @Test
+    void insuranceUpdateLeavesOriginalNameAndPhoneOutOfSetClause() {
+        Profile req = new Profile();
+        req.setInsuranceType(2);
+        when(mapper.update(isNull(), any())).thenAnswer(inv -> {
+            UpdateWrapper<Patient> changes = inv.getArgument(1);
+            assertTrue(changes.getSqlSegment().contains("patient_id"));
+            assertTrue(changes.getParamNameValuePairs().containsValue(7L));
+            assertTrue(changes.getParamNameValuePairs().containsValue(2));
+            assertTrue(changes.getSqlSet().startsWith("insurance_type="));
+            assertFalse(changes.getSqlSet().contains(","));
+            return 1;
+        });
+        service.update(7L, req);
+        verify(mapper).update(isNull(), any());
+    }
+
+    @Test
+    void emptyUpdatePreservesExistingRecordAndChecksPatientExists() {
+        when(mapper.selectById(7L)).thenReturn(new Patient());
+        service.update(7L, new Profile());
+        assertThrows(BizException.class, () -> service.update(8L, new Profile()));
+        verify(mapper, never()).update(isNull(), any());
     }
 
     @Test

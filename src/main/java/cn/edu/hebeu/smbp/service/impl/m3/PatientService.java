@@ -9,6 +9,7 @@ import cn.edu.hebeu.smbp.mapper.PatientMapper;
 import cn.edu.hebeu.smbp.service.m1.AccountProvisionApi;
 import cn.edu.hebeu.smbp.vo.m3.PatientVO;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -47,21 +48,16 @@ public class PatientService {
     }
 
     private Long insert(Create req, Long userId) {
-        Patient patient = profile(req);
+        Patient patient = new Patient();
         patient.setIdCard(req.getIdCard());
         patient.setUserId(userId);
-        patients.insert(patient);
-        return patient.getPatientId();
-    }
-
-    private Patient profile(Profile req) {
-        Patient patient = new Patient();
         patient.setFullName(req.getFullName());
         patient.setPhone(req.getPhone());
         patient.setGender(req.getGender());
         patient.setBirthDate(req.getBirthDate());
         patient.setInsuranceType(req.getInsuranceType());
-        return patient;
+        patients.insert(patient);
+        return patient.getPatientId();
     }
 
     Patient lock(Long patientId) {
@@ -87,7 +83,7 @@ public class PatientService {
     }
 
     /**
-     * 方法描述: 窗口修改基本资料和参保类型
+     * 方法描述: 窗口仅更新非空的基本资料和参保类型
      * @param patientId 患者编号
      * @param req 基本资料
      * @author: 刘斌
@@ -96,7 +92,17 @@ public class PatientService {
      **/
     @Transactional(rollbackFor = Exception.class)
     public void update(Long patientId, Profile req) {
-        save(patientId, profile(req));
+        UpdateWrapper<Patient> changes = new UpdateWrapper<Patient>().eq("patient_id", patientId)
+                .set(req.getFullName() != null, "full_name", req.getFullName())
+                .set(req.getPhone() != null, "phone", req.getPhone())
+                .set(req.getGender() != null, "gender", req.getGender())
+                .set(req.getBirthDate() != null, "birth_date", req.getBirthDate())
+                .set(req.getInsuranceType() != null, "insurance_type", req.getInsuranceType());
+        if (changes.getSqlSet() == null) {
+            if (patients.selectById(patientId) == null) throw new BizException(NOT_FOUND);
+            return;
+        }
+        if (patients.update(null, changes) != 1) throw new BizException(NOT_FOUND);
     }
 
     /**

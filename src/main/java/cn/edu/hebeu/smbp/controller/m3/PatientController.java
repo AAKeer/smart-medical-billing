@@ -10,6 +10,7 @@ import cn.edu.hebeu.smbp.vo.m3.PatientVO;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import static cn.edu.hebeu.smbp.common.security.SecurityContextUtil.*;
@@ -30,7 +31,7 @@ public class PatientController {
      **/
     @PostMapping("/register")
     @AntiRepeat(biz = "patients-register", key = "#req.idCard")
-    public Result<Long> register(@Valid @RequestBody Register req) {
+    public Result<Long> register(@Validated(OnCreate.class) @RequestBody Register req) {
         return Result.ok(service.register(req));
     }
 
@@ -44,7 +45,7 @@ public class PatientController {
     @PostMapping
     @PreAuthorize("hasRole('CASHIER')")
     @AntiRepeat(biz = "patients-create", key = "#req.idCard")
-    public Result<Long> create(@Valid @RequestBody Create req) {
+    public Result<Long> create(@Validated(OnCreate.class) @RequestBody Create req) {
         return Result.ok(service.create(req));
     }
 
@@ -75,7 +76,7 @@ public class PatientController {
     }
 
     /**
-     * 方法描述: 维护患者档案
+     * 方法描述: 按提交字段维护患者档案
      * @param patientId 患者编号
      * @param req 档案资料
      * @author: 刘斌

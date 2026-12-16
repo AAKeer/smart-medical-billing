@@ -140,7 +140,7 @@ class M3ControllerTest {
         page.setRecords(List.of(patient));
         when(mapper.selectPage(any(), any())).thenReturn(page);
         when(mapper.selectById(7L)).thenReturn(patient);
-        when(mapper.updateById(any(Patient.class))).thenReturn(1);
+        when(mapper.update(isNull(), any())).thenReturn(1);
         mvc.perform(post(PAT).contentType(APPLICATION_JSON).content(body)).andExpect(status().isOk());
         verify(mapper).insert(argThat((Patient p) -> p.getUserId() == null && p.getInsuranceType() == 2));
         mvc.perform(get(PAT).param("patientId", "7")).andExpect(status().isOk())
@@ -148,8 +148,48 @@ class M3ControllerTest {
         mvc.perform(get(PAT + "/7")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.fullName").value("张*"));
         mvc.perform(put(PAT + "/7").contentType(APPLICATION_JSON).content(body)).andExpect(status().isOk());
-        verify(mapper).updateById(argThat((Patient p) -> p.getPatientId() == 7 && p.getUserId() == null
-                && p.getIdCard() == null && p.getInsuranceType() == 2));
+        verify(mapper).update(isNull(), argThat(w -> w.getSqlSegment().contains("patient_id")
+                && w.getSqlSet().contains("full_name") && w.getSqlSet().contains("phone")
+                && w.getSqlSet().contains("insurance_type") && !w.getSqlSet().contains("user_id")
+                && !w.getSqlSet().contains("id_card")));
+    }
+
+    @Test
+    void insuranceOnlyAllowsOmittedAndExplicitlyNullContactFields() throws Exception {
+        login("CASHIER");
+        when(mapper.update(isNull(), any())).thenReturn(1);
+        mvc.perform(put(PAT + "/7").contentType(APPLICATION_JSON).content("""
+                {"insuranceType":2}
+                """)).andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0));
+        mvc.perform(put(PAT + "/7").contentType(APPLICATION_JSON).content("""
+                {"insuranceType":1,"fullName":null,"phone":null,"gender":null,"birthDate":null}
+                """)).andExpect(status().isOk());
+        verify(mapper, times(2)).update(isNull(), argThat(w ->
+                w.getSqlSet().startsWith("insurance_type=") && !w.getSqlSet().contains(",")));
+    }
+
+    @Test
+    void invalidOrMaskedNameCannotBeWrittenBack() throws Exception {
+        login("CASHIER");
+        for (String name : List.of("张*明", "李＊", "陈●", "  ")) {
+            mvc.perform(put(PAT + "/7").contentType(APPLICATION_JSON).content("""
+                    {"fullName":"%s","insuranceType":2}
+                    """.formatted(name))).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(1001));
+        }
+        verifyNoInteractions(mapper);
+    }
+
+    @Test
+    void bothCreationRoutesStillRequireNameAndPhone() throws Exception {
+        login("CASHIER");
+        for (String url : List.of(PAT, PAT + "/register")) {
+            for (String field : List.of("\"fullName\":\"张三\"", "\"phone\":\"13800001111\"")) {
+                mvc.perform(post(url).contentType(APPLICATION_JSON).content("""
+                        {"username":"test","password":"secret","idCard":"110000200001011234",%s}
+                        """.formatted(field))).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(1001));
+            }
+        }
+        verifyNoInteractions(mapper);
     }
 
     @Test

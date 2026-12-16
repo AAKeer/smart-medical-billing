@@ -1,6 +1,7 @@
 package cn.edu.hebeu.smbp.dto.m3;
 
 import jakarta.validation.constraints.*;
+import jakarta.validation.groups.Default;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -9,14 +10,19 @@ import java.time.LocalDate;
 public final class PatientRequests {
     private PatientRequests() {}
 
+    public interface OnCreate extends Default {}
+
     @Getter
     @Setter
     public static class Profile {
-        @NotBlank @Size(max = 50)
+        @NotBlank(groups = OnCreate.class)
+        @Size(max = 50)
+        @Pattern(regexp = "(?U)(?=.*\\S)[^*＊﹡∗•●\\p{Cc}]+", message = "姓名不能为空或包含脱敏占位符")
         private String fullName;
         @Min(0) @Max(2)
         private Integer gender;
-        @NotBlank @Pattern(regexp = "1[0-9]{10}")
+        @NotBlank(groups = OnCreate.class)
+        @Pattern(regexp = "1[0-9]{10}")
         private String phone;
         @PastOrPresent
         private LocalDate birthDate;
