@@ -10,7 +10,6 @@ import cn.edu.hebeu.smbp.service.m6.BillingAuditReadApi;
 import cn.edu.hebeu.smbp.vo.m6.AuditBillingContextVO;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.event.TransactionPhase;
@@ -31,7 +30,7 @@ public class InsuranceAuditListener {
     private final BillingAuditReadApi billing;
 
     InsuranceAuditListener(TransactionTemplate template, AuditLockMapper locks,
-                           InsuranceAuditAlertMapper alerts, @Lazy BillingAuditReadApi billing) {
+                           InsuranceAuditAlertMapper alerts, BillingAuditReadApi billing) {
         // 单独配置审核模板，避免改变其他模块共用的事务传播行为。
         this.auditTransaction = new TransactionTemplate(template.getTransactionManager(), template);
         auditTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);

@@ -14,7 +14,6 @@ import cn.edu.hebeu.smbp.service.m6.BillingAuditReadApi;
 import cn.edu.hebeu.smbp.vo.m7.AlertDetailVO;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -25,7 +24,7 @@ public class AuditAlertService {
     private final BillingAuditReadApi billing;
     private final ConsultAuditReadApi consult;
 
-    AuditAlertService(InsuranceAuditAlertMapper alerts, @Lazy BillingAuditReadApi billing, ConsultAuditReadApi consult) {
+    AuditAlertService(InsuranceAuditAlertMapper alerts, BillingAuditReadApi billing, ConsultAuditReadApi consult) {
         this.alerts = alerts;
         this.billing = billing;
         this.consult = consult;

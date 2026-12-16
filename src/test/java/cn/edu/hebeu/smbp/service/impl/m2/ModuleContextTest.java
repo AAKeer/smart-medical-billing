@@ -1,7 +1,6 @@
 package cn.edu.hebeu.smbp.service.impl.m2;
 
 import cn.edu.hebeu.smbp.mapper.m2.ScheduleReadMapper;
-import cn.edu.hebeu.smbp.service.m6.BillingAuditReadApi;
 import cn.edu.hebeu.smbp.common.constant.RedisKeys;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.springframework.http.MediaType;
@@ -29,7 +28,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ModuleContextTest {
     @MockBean DataSource dataSource;
     @MockBean StringRedisTemplate redis;
-    @MockBean private BillingAuditReadApi billingAuditReadApi;
     @Autowired MockMvc mvc;
     @Autowired SqlSessionFactory factory;
 
