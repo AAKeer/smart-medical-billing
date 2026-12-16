@@ -1,6 +1,7 @@
 package cn.edu.hebeu.smbp.service.impl.m3;
 
 import cn.edu.hebeu.smbp.common.exception.BizException;
+import cn.edu.hebeu.smbp.common.security.SecurityContextUtil;
 import cn.edu.hebeu.smbp.dto.m3.RegistrationBillingSnapshot;
 import cn.edu.hebeu.smbp.dto.m3.RegistrationSnapshot;
 import cn.edu.hebeu.smbp.entity.Registration;
@@ -51,6 +52,10 @@ public class RegistrationApiService implements RegistrationConsultApi, Registrat
     @Override
     public RegistrationSnapshot getRegForConsult(Long regId, Long doctorEmpId) {
         if (doctorEmpId == null) throw new BizException(PARAM_INVALID);
+        var current = SecurityContextUtil.getCurrentUserOrNull();
+        if (current != null && !doctorEmpId.equals(current.getEmpId())) {
+            throw new BizException(ACCOUNT_DISABLED_OR_FORBIDDEN);
+        }
         RegistrationSnapshot reg = getRegBasic(regId);
         if (!doctorEmpId.equals(reg.getDoctorId())) throw new BizException(ACCOUNT_DISABLED_OR_FORBIDDEN);
         if (reg.getStatus() != WAIT_VISIT) throw new BizException(BIZ_STATUS_INVALID);

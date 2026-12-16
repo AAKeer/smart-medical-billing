@@ -128,6 +128,31 @@ class M3ControllerTest {
     }
 
     @Test
+    void cashierCreatesSearchesReadsAndMaintainsProfileWithoutBindingAnAccount() throws Exception {
+        login("CASHIER");
+        String body = """
+                {"fullName":"张三","phone":"13800001111","idCard":"110000200001011234","insuranceType":2,"userId":99}
+                """;
+        Patient patient = new Patient();
+        patient.setPatientId(7L);
+        patient.setFullName("张三");
+        var page = new com.baomidou.mybatisplus.extension.plugins.pagination.Page<Patient>(1, 10, 1);
+        page.setRecords(List.of(patient));
+        when(mapper.selectPage(any(), any())).thenReturn(page);
+        when(mapper.selectById(7L)).thenReturn(patient);
+        when(mapper.updateById(any(Patient.class))).thenReturn(1);
+        mvc.perform(post(PAT).contentType(APPLICATION_JSON).content(body)).andExpect(status().isOk());
+        verify(mapper).insert(argThat((Patient p) -> p.getUserId() == null && p.getInsuranceType() == 2));
+        mvc.perform(get(PAT).param("patientId", "7")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.records[0].fullName").value("张*"));
+        mvc.perform(get(PAT + "/7")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.fullName").value("张*"));
+        mvc.perform(put(PAT + "/7").contentType(APPLICATION_JSON).content(body)).andExpect(status().isOk());
+        verify(mapper).updateById(argThat((Patient p) -> p.getPatientId() == 7 && p.getUserId() == null
+                && p.getIdCard() == null && p.getInsuranceType() == 2));
+    }
+
+    @Test
     void doctorAndAdminCanQueryButCannotCancelOrMarkNoShow() throws Exception {
         for (String role : List.of("DOCTOR", "ADMIN")) {
             login(role);

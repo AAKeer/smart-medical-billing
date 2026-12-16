@@ -1,6 +1,9 @@
 package cn.edu.hebeu.smbp.service.impl.m3;
 
 import cn.edu.hebeu.smbp.common.exception.BizException;
+import cn.edu.hebeu.smbp.common.security.LoginUser;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import cn.edu.hebeu.smbp.dto.m3.RegistrationBillingSnapshot;
 import cn.edu.hebeu.smbp.dto.m3.RegistrationSnapshot;
 import cn.edu.hebeu.smbp.entity.Registration;
@@ -21,6 +24,20 @@ class RegistrationApiServiceTest {
     final RegistrationMapper mapper = mock(RegistrationMapper.class);
     final RegistrationReadMapper reads = mock(RegistrationReadMapper.class);
     final RegistrationApiService service = new RegistrationApiService(mapper, reads);
+
+    @Test
+    void cannotPassAnotherDoctorsIdEvenWhenItMatchesSchedule() {
+        var doctor = new LoginUser(1L, "tester", "DOCTOR", 8L, null);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(doctor, null, java.util.List.of()));
+        try {
+            assertEquals(ACCOUNT_DISABLED_OR_FORBIDDEN,
+                    assertThrows(BizException.class, () -> service.startVisit(1L, 9L)).getErrorCode());
+            verifyNoInteractions(reads, mapper);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
 
     @Test
     void consultRejectsForeignDoctorAndFinishedVisit() {
