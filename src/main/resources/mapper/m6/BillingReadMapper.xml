@@ -22,6 +22,15 @@
         FOR UPDATE
     </select>
 
+    <select id="businessStatus" resultType="int">
+        SELECT COALESCE(r.status, x.status, e.status)
+        FROM payment_order p
+        LEFT JOIN registration r ON r.reg_id = p.reg_id
+        LEFT JOIN prescription x ON x.rx_id = p.rx_id
+        LEFT JOIN exam_order e ON e.exam_id = p.exam_id
+        WHERE p.pay_id = #{payId}
+    </select>
+
     <select id="pending" resultType="cn.edu.hebeu.smbp.vo.m6.PendingBillVO">
         SELECT b.*, r.patient_id, pt.full_name, d.dept_name, emp.full_name AS doctor_name
         FROM (

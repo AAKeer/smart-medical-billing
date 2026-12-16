@@ -10,6 +10,8 @@ public interface BillingReadMapper {
 
     Long lockRegistrationPatient(@Param("regId") Long regId);
 
+    Integer businessStatus(@Param("payId") Long payId);
+
     Page<PendingBillVO> pending(Page<PendingBillVO> page, @Param("patientId") Long patientId,
                                 @Param("bizType") Integer bizType);
 

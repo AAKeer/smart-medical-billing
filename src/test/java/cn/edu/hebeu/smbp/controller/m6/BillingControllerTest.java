@@ -56,6 +56,7 @@ class BillingControllerTest {
     @MockBean RegistrationReadMapper registrationReads;
     @MockBean RegistrationMapper registrations;
     @MockBean MedicalCardMapper cards;
+    @MockBean MedicalCardTxnMapper txns;
     @MockBean PaymentOrderMapper orders;
     final Connection connection = mock();
     final ValueOperations<String, String> values = mock();
@@ -153,22 +154,72 @@ class BillingControllerTest {
     }
 
     @Test
-    void failedCardDebitRollsBackAfterBusinessUpdateAndInsert() throws Exception {
+    void failedRegistrationUpdateRollsBackPaymentAndCardDebit() throws Exception {
         when(reads.lockRegistrationPatient(7L)).thenReturn(9L);
         when(registrationReads.billing(7L)).thenReturn(new RegistrationBillingSnapshot(7L, "R", 9L, 1,
                 BigDecimal.TEN, 0, LocalDateTime.now().plusMinutes(2)));
-        when(registrations.update(isNull(), any())).thenReturn(1);
+        when(registrations.update(isNull(), any())).thenReturn(0);
+        when(orders.insert(any(PaymentOrder.class))).thenAnswer(call -> {
+            call.getArgument(0, PaymentOrder.class).setPayId(44L);
+            return 1;
+        });
         var card = new MedicalCard();
+        card.setCardId(2L);
+        card.setPatientId(9L);
+        card.setStatus(1);
+        card.setBalance(BigDecimal.TEN);
+        when(cards.selectOne(any())).thenReturn(card);
+        when(cards.update(isNull(), any())).thenReturn(1);
+        mvc.perform(post(BASE + "settle").with(login("PATIENT")).contentType(APPLICATION_JSON)
+                .content("{\"bizId\":7,\"bizType\":1,\"cardId\":2,\"payMethod\":1}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(2004));
+        var seq = inOrder(registrations, orders, cards, txns, connection);
+        seq.verify(cards).selectOne(any());
+        seq.verify(orders).insert(any(PaymentOrder.class));
+        seq.verify(cards).update(isNull(), any());
+        seq.verify(txns).insert(argThat((MedicalCardTxn t) -> t.getPayId() == 44L && t.getTxnType() == 2));
+        seq.verify(registrations).update(isNull(), any());
+        seq.verify(connection).rollback();
+        verify(connection, never()).commit();
+    }
+
+    @Test
+    void failedRegistrationRefundRollsBackRefundAndCardCredit() throws Exception {
+        var order = new PaymentOrder();
+        order.setPayId(44L);
+        order.setRegId(7L);
+        order.setBizType(1);
+        order.setPatientId(9L);
+        order.setStatus(1);
+        order.setPayMethod(1);
+        order.setTotalAmount(BigDecimal.TEN);
+        order.setSelfPayAmount(BigDecimal.TEN);
+        when(orders.selectOne(any())).thenReturn(order);
+        when(reads.businessStatus(44L)).thenReturn(3);
+        when(orders.update(isNull(), any())).thenReturn(1);
+        var debit = new MedicalCardTxn();
+        debit.setCardId(2L);
+        debit.setAmount(BigDecimal.TEN);
+        when(txns.selectOne(any())).thenReturn(debit);
+        var card = new MedicalCard();
+        card.setCardId(2L);
         card.setPatientId(9L);
         card.setStatus(1);
         card.setBalance(BigDecimal.ZERO);
         when(cards.selectOne(any())).thenReturn(card);
-        mvc.perform(post(BASE + "settle").with(login("PATIENT")).contentType(APPLICATION_JSON)
-                .content("{\"bizId\":7,\"bizType\":1,\"cardId\":2,\"payMethod\":1}"))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(2005));
-        var seq = inOrder(registrations, orders, connection);
+        when(cards.update(isNull(), any())).thenReturn(1);
+        when(registrations.update(isNull(), any())).thenReturn(0);
+        mvc.perform(post(BASE + "refund").with(login("CASHIER")).contentType(APPLICATION_JSON)
+                .content("{\"payId\":44,\"reason\":\"test\"}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(2004));
+        var seq = inOrder(orders, reads, refunds, cards, txns, registrations, connection);
+        seq.verify(orders).selectOne(any());
+        seq.verify(reads).businessStatus(44L);
+        seq.verify(refunds).insert(any(RefundRecord.class));
+        seq.verify(orders).update(isNull(), any());
+        seq.verify(cards).update(isNull(), any());
+        seq.verify(txns).insert(argThat((MedicalCardTxn t) -> t.getPayId() == 44L && t.getTxnType() == 3));
         seq.verify(registrations).update(isNull(), any());
-        seq.verify(orders).insert(any(PaymentOrder.class));
         seq.verify(connection).rollback();
         verify(connection, never()).commit();
     }

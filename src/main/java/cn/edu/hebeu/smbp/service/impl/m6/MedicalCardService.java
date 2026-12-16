@@ -4,6 +4,7 @@ import cn.edu.hebeu.smbp.common.result.*;
 import cn.edu.hebeu.smbp.mapper.m6.CardReadMapper;
 import cn.edu.hebeu.smbp.vo.m6.MyCardVO;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -111,8 +112,7 @@ public class MedicalCardService {
     public MedicalCard changeLoss(Long cardId, boolean lost) {
         MedicalCard card = lock(cardId);
         requireStatus(card, lost ? NORMAL : LOST);
-        card.setStatus(lost ? LOST : NORMAL);
-        save(card);
+        save(card, lost ? LOST : NORMAL, card.getBalance());
         return card;
     }
 
@@ -129,20 +129,26 @@ public class MedicalCardService {
         requireStatus(card, NORMAL);
         if (reads.hasRefundablePayment(cardId)) throw new BizException(BIZ_RULE_INVALID, "该卡仍有可退费消费");
         BigDecimal balance = card.getBalance();
-        card.setStatus(CANCELLED);
         if (balance.signum() > 0) {
             post(card, CardTxnType.CANCEL_REFUND, balance, null, SecurityContextUtil.getCurrentEmpId());
         } else {
-            save(card);
+            save(card, CANCELLED, balance);
         }
         return balance;
     }
 
-    @Transactional(rollbackFor = Exception.class)
-    void consume(Long cardId, PaymentOrder order) {
+    MedicalCard lockForPayment(Long cardId, PaymentOrder order) {
         MedicalCard card = lock(cardId);
         if (!card.getPatientId().equals(order.getPatientId())) throw new BizException(ACCOUNT_DISABLED_OR_FORBIDDEN);
         requireStatus(card, NORMAL);
+        if (card.getBalance().compareTo(order.getSelfPayAmount()) < 0) {
+            throw new BizException(RESOURCE_INSUFFICIENT, "医疗卡余额不足");
+        }
+        return card;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    void consume(MedicalCard card, PaymentOrder order) {
         post(card, CardTxnType.CONSUME, order.getSelfPayAmount(), order.getPayId(), order.getCashierId());
     }
 
@@ -169,18 +175,21 @@ public class MedicalCardService {
         if (card.getStatus() != status) throw new BizException(BIZ_STATUS_INVALID, "医疗卡状态不允许该操作");
     }
 
-    private void save(MedicalCard card) {
+    private void save(MedicalCard card, int status, BigDecimal balance) {
+        int rows = cards.update(null, new UpdateWrapper<MedicalCard>()
+                .eq("card_id", card.getCardId()).eq("status", card.getStatus()).eq("balance", card.getBalance())
+                .set("status", status).set("balance", balance));
+        if (rows != 1) throw new BizException(CONCURRENT_CONFLICT);
+        card.setStatus(status);
+        card.setBalance(balance);
         card.setUpdatedAt(LocalDateTime.now());
-        if (cards.updateById(card) != 1) throw new BizException(CONCURRENT_CONFLICT);
     }
 
     private void post(MedicalCard card, int type, BigDecimal amount, Long payId, Long operator) {
         boolean credit = type == CardTxnType.RECHARGE || type == CardTxnType.REFUND_IN;
         BigDecimal after = card.getBalance().add(credit ? amount : amount.negate());
-        if (after.signum() < 0) throw new BizException(RESOURCE_INSUFFICIENT, "医疗卡余额不足");
         if (after.precision() > 10) throw new BizException(BIZ_RULE_INVALID, "余额超出卡限额");
-        card.setBalance(after);
-        save(card);
+        save(card, type == CardTxnType.CANCEL_REFUND ? CANCELLED : card.getStatus(), after);
         MedicalCardTxn txn = new MedicalCardTxn();
         txn.setTxnNo(BizNoGenerator.nextNo(BizNoGenerator.TXN));
         txn.setCardId(card.getCardId());

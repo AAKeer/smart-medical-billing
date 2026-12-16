@@ -116,21 +116,18 @@ public class PaymentService {
         order.setPayMethod(method);
         order.setStatus(PayStatus.PAID);
         switch (type) {
-            case REGISTRATION -> {
-                order.setRegId(id);
-                registrations.markRegPaid(id, split.totalAmount());
-            }
-            case PRESCRIPTION -> {
-                order.setRxId(id);
-                consult.markRxPaid(id);
-            }
-            case EXAM -> {
-                order.setExamId(id);
-                consult.markExamPaid(id);
-            }
+            case REGISTRATION -> order.setRegId(id);
+            case PRESCRIPTION -> order.setRxId(id);
+            case EXAM -> order.setExamId(id);
         }
+        MedicalCard card = method == PayMethod.MEDICAL_CARD ? cards.lockForPayment(form.cardId(), order) : null;
         orders.insert(order);
-        if (method == PayMethod.MEDICAL_CARD) cards.consume(form.cardId(), order);
+        if (card != null) cards.consume(card, order);
+        switch (type) {
+            case REGISTRATION -> registrations.markRegPaid(id, split.totalAmount());
+            case PRESCRIPTION -> consult.markRxPaid(id);
+            case EXAM -> consult.markExamPaid(id);
+        }
         events.publishEvent(new PaymentCompletedEvent(order.getPayId(), order.getPatientId(), type));
         return order;
     }

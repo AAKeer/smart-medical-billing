@@ -36,7 +36,7 @@ class BillingFlowTest {
     final MedicalCardTxnMapper txns = mock();
     final MedicalCardService ledger = new MedicalCardService(cards, txns, mock());
     final PaymentService payments = new PaymentService(reg, consult, reads, orders, ledger, events);
-    final RefundService service = new RefundService(orders, refunds, reg, consult, stock, ledger);
+    final RefundService service = new RefundService(orders, refunds, reads, reg, consult, stock, ledger);
     final MedicalCard card = new MedicalCard();
     final BigDecimal fee = new BigDecimal("10.00");
     final Settle settle = new Settle(1, 7L, false, 1, 2L);
@@ -63,7 +63,7 @@ class BillingFlowTest {
         card.setBalance(fee);
         card.setStatus(1);
         when(cards.selectOne(any())).thenReturn(card);
-        when(cards.updateById(card)).thenReturn(1);
+        when(cards.update(isNull(), any())).thenReturn(1);
         when(orders.insert(any(PaymentOrder.class))).thenAnswer(call -> {
             call.getArgument(0, PaymentOrder.class).setPayId(44L);
             return 1;
@@ -71,7 +71,7 @@ class BillingFlowTest {
     }
 
     @Test
-    void lockAndConfirmFeeBeforeInsertThenDebitAndPublish() {
+    void lockCardThenInsertDebitConfirmFeeAndPublish() {
         var order = payments.settle(settle);
         assertEquals(7L, order.getRegId());
         assertNull(order.getRxId());
@@ -81,11 +81,12 @@ class BillingFlowTest {
         var seq = inOrder(reads, reg, orders, cards, txns, events);
         seq.verify(reads).lockRegistrationPatient(7L);
         seq.verify(reg).getUnpaidRegForBilling(7L);
-        seq.verify(reg).markRegPaid(7L, fee);
+        seq.verify(cards).selectOne(argThat(q -> q.getSqlSegment().contains("FOR UPDATE")));
         seq.verify(orders).insert(order);
-        seq.verify(cards).updateById(card);
+        seq.verify(cards).update(isNull(), any());
         seq.verify(txns).insert(argThat((MedicalCardTxn t) -> t.getPayId() == 44L && t.getTxnType() == 2
                 && t.getBalanceAfter().signum() == 0 && t.getAmount().equals(fee)));
+        seq.verify(reg).markRegPaid(7L, fee);
         seq.verify(events).publishEvent(new PaymentCompletedEvent(44L, 9L, 1));
     }
 
@@ -99,7 +100,8 @@ class BillingFlowTest {
         card.setStatus(1);
         card.setBalance(BigDecimal.ONE);
         assertEquals(RESOURCE_INSUFFICIENT, assertThrows(BizException.class, () -> payments.settle(settle)).getErrorCode());
-        verifyNoInteractions(events, txns);
+        verifyNoInteractions(orders, events, txns);
+        verify(reg, never()).markRegPaid(any(), any());
     }
 
     @Test
@@ -141,7 +143,12 @@ class BillingFlowTest {
     void concurrencyFailureStopsPayment() {
         doThrow(new BizException(CONCURRENT_CONFLICT)).when(reg).markRegPaid(7L, fee);
         assertThrows(BizException.class, () -> payments.settle(settle));
-        verifyNoInteractions(orders, cards, txns, events);
+        var seq = inOrder(orders, cards, txns, reg);
+        seq.verify(orders).insert(any(PaymentOrder.class));
+        seq.verify(cards).update(isNull(), any());
+        seq.verify(txns).insert(any(MedicalCardTxn.class));
+        seq.verify(reg).markRegPaid(7L, fee);
+        verifyNoInteractions(events);
     }
 
     @Test
@@ -151,7 +158,10 @@ class BillingFlowTest {
         var order = payments.settle(new Settle(3, 4L, false, 1, 2L));
         assertEquals(0, order.getPayMethod());
         assertEquals(fee, order.getInsuranceAmount());
-        verify(consult).markExamPaid(4L);
+        var seq = inOrder(orders, consult, events);
+        seq.verify(orders).insert(order);
+        seq.verify(consult).markExamPaid(4L);
+        seq.verify(events).publishEvent(new PaymentCompletedEvent(44L, 9L, 3));
         verifyNoInteractions(cards, txns);
         exam.setReimburseRatio(BigDecimal.TEN);
         assertEquals(CHANNEL_ERROR, assertThrows(BizException.class,
@@ -175,7 +185,10 @@ class BillingFlowTest {
         assertEquals(8L, order.getCashierId());
         assertEquals(new BigDecimal("11.20"), order.getInsuranceAmount());
         assertEquals(new BigDecimal("9.81"), order.getSelfPayAmount());
-        verify(consult).markRxPaid(5L);
+        var seq = inOrder(orders, consult, events);
+        seq.verify(orders).insert(order);
+        seq.verify(consult).markRxPaid(5L);
+        seq.verify(events).publishEvent(new PaymentCompletedEvent(44L, 9L, 2));
         rx.setTotalAmount(fee);
         assertThrows(BizException.class, () -> payments.preview(new Preview(2, 5L, false)));
         rx.setInsuranceType(0);
@@ -184,7 +197,7 @@ class BillingFlowTest {
     }
 
     @Test
-    void refundRestoresSortedStockThenCreditsOriginalLostCardOnlySelfPart() {
+    void refundCreditsOriginalLostCardBeforeRxAndDelegatesSortingToStockService() {
         login("CASHIER");
         var order = paid(2);
         order.setRxId(7L);
@@ -205,15 +218,17 @@ class BillingFlowTest {
         when(consult.markRxRefunded(7L)).thenReturn(new RxRefundResult(7L, "X", List.of(a, b)));
         var result = service.refund(refund);
         assertEquals(order.getTotalAmount(), result.getRefundAmount());
-        var seq = inOrder(orders, consult, stock, txns, refunds);
+        var seq = inOrder(orders, reads, consult, stock, cards, txns, refunds);
         seq.verify(orders).selectOne(argThat(q -> q.getSqlSegment().contains("FOR UPDATE")));
-        seq.verify(consult).markRxRefunded(7L);
-        seq.verify(stock).restoreStockForRx(eq(7L), eq(List.of(new StockChangeItemDTO(2L, 3),
-                new StockChangeItemDTO(4L, 1))), eq(8L), anyString());
+        seq.verify(reads).businessStatus(44L);
+        seq.verify(refunds).insert(result);
+        seq.verify(orders).update(isNull(), any());
+        seq.verify(cards).update(isNull(), any());
         seq.verify(txns).insert(argThat((MedicalCardTxn t) -> t.getPayId() == 44L && t.getTxnType() == 3
                 && t.getAmount().equals(fee) && t.getBalanceAfter().intValueExact() == 20));
-        seq.verify(orders).update(isNull(), any());
-        seq.verify(refunds).insert(result);
+        seq.verify(consult).markRxRefunded(7L);
+        seq.verify(stock).restoreStockForRx(eq(7L), eq(List.of(new StockChangeItemDTO(4L, 1),
+                new StockChangeItemDTO(2L, 3))), eq(8L), anyString());
     }
 
     private PaymentOrder paid(int type) {
@@ -225,8 +240,32 @@ class BillingFlowTest {
         order.setBizType(type);
         order.setStatus(1);
         when(orders.selectOne(any())).thenReturn(order);
+        when(reads.businessStatus(44L)).thenReturn(type == 1 ? 3 : 1);
         when(orders.update(isNull(), any())).thenReturn(1);
         return order;
+    }
+
+    @Test
+    void invalidBusinessStatusStopsRefundBeforeWriting() {
+        login("CASHIER");
+        for (int type : List.of(1, 2, 3)) {
+            paid(type);
+            when(reads.businessStatus(44L)).thenReturn(type == 1 ? 1 : 2);
+            assertEquals(BIZ_STATUS_INVALID, assertThrows(BizException.class, () -> service.refund(refund)).getErrorCode());
+        }
+        verify(orders, never()).update(isNull(), any());
+        verifyNoInteractions(refunds, reg, consult, stock, cards, txns);
+    }
+
+    @Test
+    void conditionalRefundConflictStopsBeforeCreditAndStock() {
+        login("CASHIER");
+        paid(2).setPayMethod(1);
+        when(reads.businessStatus(44L)).thenReturn(3);
+        when(orders.update(isNull(), any())).thenReturn(0);
+        assertEquals(CONCURRENT_CONFLICT, assertThrows(BizException.class, () -> service.refund(refund)).getErrorCode());
+        verify(refunds).insert(any(RefundRecord.class));
+        verifyNoInteractions(consult, stock, cards, txns);
     }
 
     @Test
@@ -237,6 +276,7 @@ class BillingFlowTest {
         service.refund(refund);
         verify(reg).markRegRefunded(7L);
         order.setBizType(3);
+        when(reads.businessStatus(44L)).thenReturn(1);
         order.setExamId(5L);
         service.refund(refund);
         verify(consult).markExamRefunded(5L);

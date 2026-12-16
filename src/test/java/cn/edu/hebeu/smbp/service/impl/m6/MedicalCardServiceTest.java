@@ -2,6 +2,7 @@ package cn.edu.hebeu.smbp.service.impl.m6;
 
 import cn.edu.hebeu.smbp.mapper.m6.CardReadMapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import org.mockito.ArgumentCaptor;
 import cn.edu.hebeu.smbp.common.exception.BizException;
 import cn.edu.hebeu.smbp.common.security.LoginUser;
@@ -40,7 +41,7 @@ class MedicalCardServiceTest {
         card.setCardId(2L);
         card.setStatus(1);
         card.setBalance(new BigDecimal("10.00"));
-        when(cards.updateById(card)).thenReturn(1);
+        when(cards.update(isNull(), any())).thenReturn(1);
     }
 
     @Test
@@ -92,8 +93,30 @@ class MedicalCardServiceTest {
         card.setBalance(BigDecimal.ZERO);
         when(cards.selectOne(any())).thenReturn(card);
         service.cancel(2L);
-        verify(cards).updateById(card);
+        verify(cards).update(isNull(), any());
         assertEquals(3, card.getStatus());
+        verifyNoInteractions(txns);
+    }
+
+    @Test
+    void originalStatusAndBalanceGuardEveryCardUpdate() {
+        when(cards.selectOne(any())).thenReturn(card);
+        when(cards.update(isNull(), any())).thenReturn(0);
+        assertEquals(CONCURRENT_CONFLICT, assertThrows(BizException.class,
+                () -> service.recharge(2L, BigDecimal.ONE)).getErrorCode());
+        assertEquals(CONCURRENT_CONFLICT, assertThrows(BizException.class,
+                () -> service.changeLoss(2L, true)).getErrorCode());
+        assertEquals(CONCURRENT_CONFLICT, assertThrows(BizException.class,
+                () -> service.cancel(2L)).getErrorCode());
+        var updates = ArgumentCaptor.forClass(UpdateWrapper.class);
+        verify(cards, times(3)).update(isNull(), updates.capture());
+        for (var update : updates.getAllValues()) {
+            String where = update.getSqlSegment();
+            assertTrue(where.contains("card_id =") && where.contains("status =") && where.contains("balance ="));
+            assertTrue(update.getParamNameValuePairs().values().containsAll(List.of(2L, 1, new BigDecimal("10.00"))));
+        }
+        assertEquals(1, card.getStatus());
+        assertEquals(new BigDecimal("10.00"), card.getBalance());
         verifyNoInteractions(txns);
     }
 
