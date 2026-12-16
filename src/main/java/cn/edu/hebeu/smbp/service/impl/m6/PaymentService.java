@@ -53,26 +53,26 @@ public class PaymentService {
      **/
     @Transactional(readOnly = true)
     public PaymentPreviewVO preview(BillingForm.Preview form) {
+        checkOwner(form.bizType(), form.bizId());
         return calculate(form.bizType(), form.bizId(), form.forceSelfPay());
+    }
+
+    private void checkOwner(int type, Long id) {
+        if (SecurityContextUtil.hasRole(RoleCode.PATIENT)) {
+            Long owner = reads.billOwner(type, id);
+            if (owner == null) throw new BizException(NOT_FOUND, "业务单据不存在");
+            BillingScope.check(owner);
+        }
     }
 
     private PaymentPreviewVO calculate(int type, Long id, boolean force) {
         return switch (type) {
             case REGISTRATION -> {
                 var reg = registrations.getUnpaidRegForBilling(id);
-                BillingScope.check(reg.getPatientId());
                 yield InsuranceCalculator.self(reg.getPatientId(), reg.getRegFee());
             }
-            case PRESCRIPTION -> {
-                var rx = consult.getUnpaidRxForBilling(id);
-                BillingScope.check(rx.getPatientId());
-                yield InsuranceCalculator.prescription(rx, force);
-            }
-            case EXAM -> {
-                var exam = consult.getUnpaidExamForBilling(id);
-                BillingScope.check(exam.getPatientId());
-                yield InsuranceCalculator.exam(exam, force);
-            }
+            case PRESCRIPTION -> InsuranceCalculator.prescription(consult.getUnpaidRxForBilling(id), force);
+            case EXAM -> InsuranceCalculator.exam(consult.getUnpaidExamForBilling(id), force);
             default -> throw new BizException(PARAM_INVALID);
         };
     }
@@ -88,8 +88,12 @@ public class PaymentService {
     public PaymentOrder settle(BillingForm.Settle form) {
         int type = form.bizType();
         Long id = form.bizId();
-        if (type == REGISTRATION && reads.lockRegistrationPatient(id) == null) {
-            throw new BizException(NOT_FOUND, "挂号单不存在");
+        if (type == REGISTRATION) {
+            Long owner = reads.lockRegistrationPatient(id);
+            if (owner == null) throw new BizException(NOT_FOUND, "挂号单不存在");
+            BillingScope.check(owner);
+        } else {
+            checkOwner(type, id);
         }
         var split = calculate(type, id, form.forceSelfPay());
         boolean patient = SecurityContextUtil.hasRole(RoleCode.PATIENT);

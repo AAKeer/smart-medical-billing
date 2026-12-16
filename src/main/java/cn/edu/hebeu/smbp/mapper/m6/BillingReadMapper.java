@@ -6,6 +6,8 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.annotations.Param;
 
 public interface BillingReadMapper {
+    Long billOwner(@Param("bizType") int bizType, @Param("bizId") Long bizId);
+
     Long lockRegistrationPatient(@Param("regId") Long regId);
 
     Page<PendingBillVO> pending(Page<PendingBillVO> page, @Param("patientId") Long patientId,

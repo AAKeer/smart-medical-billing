@@ -139,6 +139,20 @@ class BillingControllerTest {
     }
 
     @Test
+    void otherPatientsBillsAlwaysReturn2002() throws Exception {
+        when(reads.billOwner(anyInt(), eq(7L))).thenReturn(10L);
+        when(reads.lockRegistrationPatient(7L)).thenReturn(10L);
+        for (int type : List.of(1, 2, 3)) {
+            for (String path : List.of("preview", "settle")) {
+                mvc.perform(post(BASE + path).with(login("PATIENT")).contentType(APPLICATION_JSON)
+                        .content("{\"bizId\":7,\"bizType\":" + type + "}"))
+                        .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(2002));
+            }
+        }
+        verifyNoInteractions(registrationReads, orders, cards);
+    }
+
+    @Test
     void failedCardDebitRollsBackAfterBusinessUpdateAndInsert() throws Exception {
         when(reads.lockRegistrationPatient(7L)).thenReturn(9L);
         when(registrationReads.billing(7L)).thenReturn(new RegistrationBillingSnapshot(7L, "R", 9L, 1,
@@ -198,6 +212,11 @@ class BillingControllerTest {
             }
         }
         String ns = BillingReadMapper.class.getName() + ".";
+        for (int type : List.of(1, 2, 3)) {
+            var owner = config.getMappedStatement(ns + "billOwner").getBoundSql(Map.of("bizType", type, "bizId", 7L)).getSql();
+            assertTrue(owner.contains(List.of("r.reg_id", "x.rx_id", "e.exam_id").get(type - 1) + " = ?"));
+            assertFalse(owner.contains("status") || owner.contains("expire_at"));
+        }
         var sql = config.getMappedStatement(ns + "audit").getBoundSql(1L).getSql();
         assertTrue(sql.contains("COUNT(DISTINCT s.dept_id)"));
         assertTrue(sql.contains("INTERVAL 24 HOUR"));

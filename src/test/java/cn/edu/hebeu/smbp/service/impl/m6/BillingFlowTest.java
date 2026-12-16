@@ -55,6 +55,7 @@ class BillingFlowTest {
     @BeforeEach
     void setup() {
         login("PATIENT");
+        when(reads.billOwner(anyInt(), anyLong())).thenReturn(9L);
         when(reads.lockRegistrationPatient(7L)).thenReturn(9L);
         when(reg.getUnpaidRegForBilling(7L)).thenReturn(new RegistrationBillingSnapshot(7L, "R", 9L, 1, fee, 0, null));
         card.setPatientId(9L);
@@ -102,17 +103,38 @@ class BillingFlowTest {
     }
 
     @Test
-    void forbidPatientCashAndOtherPatientsBill() {
+    void rejectInvalidSelfPaymentMethods() {
         for (int method : List.of(0, 1, 2, 6)) {
             assertEquals(BIZ_RULE_INVALID, assertThrows(BizException.class,
                     () -> payments.settle(new Settle(1, 7L, false, method, null))).getErrorCode());
         }
-        reg.getUnpaidRegForBilling(7L).setPatientId(10L);
-        assertEquals(ACCOUNT_DISABLED_OR_FORBIDDEN, assertThrows(BizException.class,
-                () -> payments.preview(new Preview(1, 7L, false))).getErrorCode());
-        assertEquals(ACCOUNT_DISABLED_OR_FORBIDDEN, assertThrows(BizException.class,
-                () -> payments.settle(settle)).getErrorCode());
         verifyNoInteractions(orders, events);
+    }
+
+    @Test
+    void denyOtherPatientsPaidRegistrationExpiredRxAndPaidExamBeforeStatusChecks() {
+        when(reads.billOwner(anyInt(), eq(7L))).thenReturn(10L);
+        when(reads.lockRegistrationPatient(7L)).thenReturn(10L);
+        when(reg.getUnpaidRegForBilling(7L)).thenThrow(new BizException(BIZ_STATUS_INVALID, "挂号已缴费"));
+        when(consult.getUnpaidRxForBilling(7L)).thenThrow(new BizException(BIZ_STATUS_INVALID, "处方已过期"));
+        when(consult.getUnpaidExamForBilling(7L)).thenThrow(new BizException(BIZ_STATUS_INVALID, "检查已缴费"));
+        for (int type : List.of(1, 2, 3)) {
+            assertEquals(ACCOUNT_DISABLED_OR_FORBIDDEN, assertThrows(BizException.class,
+                    () -> payments.preview(new Preview(type, 7L, false))).getErrorCode());
+            assertEquals(ACCOUNT_DISABLED_OR_FORBIDDEN, assertThrows(BizException.class,
+                    () -> payments.settle(new Settle(type, 7L, false, 3, null))).getErrorCode());
+        }
+        verifyNoInteractions(reg, consult, orders, events);
+    }
+
+    @Test
+    void missingOwnerAndOwnExpiredOrderKeepTheirErrors() {
+        when(reads.billOwner(2, 8L)).thenReturn(null);
+        assertEquals(NOT_FOUND, assertThrows(BizException.class,
+                () -> payments.preview(new Preview(2, 8L, false))).getErrorCode());
+        when(consult.getUnpaidRxForBilling(7L)).thenThrow(new BizException(BIZ_STATUS_INVALID));
+        assertEquals(BIZ_STATUS_INVALID, assertThrows(BizException.class,
+                () -> payments.settle(new Settle(2, 7L, false, 3, null))).getErrorCode());
     }
 
     @Test
@@ -158,6 +180,7 @@ class BillingFlowTest {
         assertThrows(BizException.class, () -> payments.preview(new Preview(2, 5L, false)));
         rx.setInsuranceType(0);
         assertEquals(fee, payments.preview(new Preview(2, 5L, false)).selfPayAmount());
+        verifyNoInteractions(reads);
     }
 
     @Test
