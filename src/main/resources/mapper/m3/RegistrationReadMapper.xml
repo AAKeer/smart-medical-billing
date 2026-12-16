@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.edu.hebeu.smbp.mapper.m3.RegistrationReadMapper">
+    <sql id="columns">
+        r.reg_id, r.reg_no, r.patient_id, p.full_name, p.insurance_type,
+        s.doctor_id, e.full_name AS doctor_name, s.dept_id, d.dept_name,
+        r.schedule_id, s.work_date, s.time_slot, r.queue_no, r.reg_fee, r.status
+    </sql>
+    <sql id="tables">
+        FROM registration r
+        JOIN patient p ON p.patient_id = r.patient_id
+        JOIN doctor_schedule s ON s.schedule_id = r.schedule_id
+        JOIN employee e ON e.emp_id = s.doctor_id
+        JOIN department d ON d.dept_id = s.dept_id
+    </sql>
+    <select id="basic" resultType="cn.edu.hebeu.smbp.dto.m3.RegistrationSnapshot">
+        SELECT <include refid="columns"/>
+        <include refid="tables"/>
+        WHERE r.reg_id = #{id}
+    </select>
+    <select id="billing" resultType="cn.edu.hebeu.smbp.dto.m3.RegistrationBillingSnapshot">
+        SELECT r.reg_id, r.reg_no, r.patient_id, p.insurance_type, r.reg_fee, r.status, r.pay_expire_at
+        FROM registration r JOIN patient p ON p.patient_id = r.patient_id
+        WHERE r.reg_id = #{id}
+    </select>
+</mapper>
