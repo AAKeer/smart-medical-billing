@@ -1,7 +1,9 @@
 package cn.edu.hebeu.smbp.module.m2;
 
+import cn.edu.hebeu.smbp.api.m4.PrescriptionPharmacyApi;
 import cn.edu.hebeu.smbp.common.constant.RedisKeys;
 import org.apache.ibatis.session.SqlSessionFactory;
+import org.springframework.http.MediaType;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -18,6 +20,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = {"smbp.scheduling.enabled=false", "spring.sql.init.mode=never"})
@@ -25,8 +28,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ModuleContextTest {
     @MockBean DataSource dataSource;
     @MockBean StringRedisTemplate redis;
+    @MockBean private PrescriptionPharmacyApi prescriptions;
     @Autowired MockMvc mvc;
     @Autowired SqlSessionFactory factory;
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void employeeCreationStillRequiresProfileAndAccountFields() throws Exception {
+        mvc.perform(post("/api/v1/admin/employees").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(1001))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("fullName")))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("username")));
+    }
 
     @Test
     void scheduleXmlIsBoundWithOptionalFilters() {

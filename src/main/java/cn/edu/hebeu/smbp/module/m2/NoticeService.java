@@ -26,15 +26,35 @@ public class NoticeService {
     private final NoticeMapper notices;
     private final BaseCache cache;
 
+    /**
+     * 方法描述: 按发布时间倒序查询并缓存已发布公告
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 已发布公告列表
+     **/
     public List<Notice> listPublished() {
         return cache.list(BASE_NOTICES, Notice.class, () -> notices.selectList(new QueryWrapper<Notice>()
                 .eq("status", PUBLISHED).orderByDesc("published_at", "notice_id")));
     }
 
+    /**
+     * 方法描述: 分页查询管理端公告
+     * @param query 分页条件
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 公告分页结果
+     **/
     public PageResult<Notice> list(PageQuery query) {
         return PageResult.from(notices.selectPage(query.toPage(), new QueryWrapper<Notice>().orderByDesc("notice_id")));
     }
 
+    /**
+     * 方法描述: 以当前员工作为发布人保存公告草稿
+     * @param req 公告标题和正文
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 新公告 ID
+     **/
     @Transactional(rollbackFor = Exception.class)
     public Long create(NoticeForm req) {
         Notice notice = new Notice();
@@ -46,11 +66,27 @@ public class NoticeService {
         return notice.getNoticeId();
     }
 
+    /**
+     * 方法描述: 按原状态更新公告标题与正文
+     * @param id 公告 ID
+     * @param req 公告标题和正文
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: void
+     **/
     @Transactional(rollbackFor = Exception.class)
     public void edit(Long id, NoticeForm req) {
         invalidate(notices.update(null, current(id).set("title", req.title()).set("content", req.content())));
     }
 
+    /**
+     * 方法描述: 变更公告状态，发布时记录发布人和时间
+     * @param id 公告 ID
+     * @param status 目标状态
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: void
+     **/
     @Transactional(rollbackFor = Exception.class)
     public void publishOrOffline(Long id, int status) {
         UpdateWrapper<Notice> update = current(id).set("status", status);
@@ -66,6 +102,13 @@ public class NoticeService {
         return new UpdateWrapper<Notice>().eq("notice_id", id).eq("status", notice.getStatus());
     }
 
+    /**
+     * 方法描述: 按原状态删除公告并在提交后清除缓存
+     * @param id 公告 ID
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: void
+     **/
     @Transactional(rollbackFor = Exception.class)
     public void delete(Long id) {
         invalidate(notices.delete(current(id)));

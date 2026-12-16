@@ -33,6 +33,13 @@ public class DoctorScheduleService implements ScheduleSlotApi {
     private final DepartmentMapper departments;
     private final RegistrationMapper registrations;
 
+    /**
+     * 方法描述: 查询包含医生和科室名称的排班快照
+     * @param scheduleId 排班 ID
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 排班快照
+     **/
     @Override
     public ScheduleSlotSnapshot getScheduleSnapshot(Long scheduleId) {
         ScheduleSlotSnapshot result = reads.snapshot(scheduleId);
@@ -40,6 +47,15 @@ public class DoctorScheduleService implements ScheduleSlotApi {
         return result;
     }
 
+    /**
+     * 方法描述: 筛选有余号且时段未结束的出诊排班
+     * @param deptId 科室 ID
+     * @param workDate 出诊日期
+     * @param doctorId 医生员工 ID
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 可预约排班列表
+     **/
     public List<ScheduleSlotSnapshot> available(Long deptId, LocalDate workDate, Long doctorId) {
         var slots = reads.available(deptId, workDate, doctorId, LocalDate.now(), OPEN);
         LocalDateTime now = LocalDateTime.now();
@@ -47,11 +63,25 @@ public class DoctorScheduleService implements ScheduleSlotApi {
                 .toList();
     }
 
+    /**
+     * 方法描述: 查询当前医生的全部排班
+     * @param empId 当前医生员工 ID
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 本人排班列表
+     **/
     public List<DoctorSchedule> mine(Long empId) {
         return schedules.selectList(new QueryWrapper<DoctorSchedule>().eq("doctor_id", empId)
                 .orderByDesc("work_date").orderByAsc("time_slot"));
     }
 
+    /**
+     * 方法描述: 检查医生是否仍有有效排班或未完结挂号
+     * @param doctorEmpId 医生员工 ID
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 存在任一情形时返回 true
+     **/
     @Override
     public boolean hasActiveSchedule(Long doctorEmpId) {
         var open = schedules.selectList(new QueryWrapper<DoctorSchedule>().select("work_date", "time_slot")
@@ -68,6 +98,13 @@ public class DoctorScheduleService implements ScheduleSlotApi {
         return slot;
     }
 
+    /**
+     * 方法描述: 锁定排班并在出诊时段结束前扣减一个余号
+     * @param scheduleId 排班 ID
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: void
+     **/
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deductSlot(Long scheduleId) {
@@ -79,6 +116,13 @@ public class DoctorScheduleService implements ScheduleSlotApi {
         if (rows != 1) throw new BizException(RESOURCE_INSUFFICIENT);
     }
 
+    /**
+     * 方法描述: 在总号源上限内回补一个余号
+     * @param scheduleId 排班 ID
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: void
+     **/
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void releaseSlot(Long scheduleId) {
@@ -87,6 +131,13 @@ public class DoctorScheduleService implements ScheduleSlotApi {
         if (rows != 1) throw new BizException(CONCURRENT_CONFLICT);
     }
 
+    /**
+     * 方法描述: 校验医生、科室和时段并初始化排班号源
+     * @param req 排班资料
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 新排班 ID
+     **/
     @Transactional(rollbackFor = Exception.class)
     public Long createSchedule(CreateSchedule req) {
         DoctorSchedule slot = new DoctorSchedule();
@@ -122,6 +173,15 @@ public class DoctorScheduleService implements ScheduleSlotApi {
         if (expired(slot)) throw new BizException(BIZ_STATUS_INVALID);
     }
 
+    /**
+     * 方法描述: 按已挂出数重算余号，停诊前检查未完结挂号
+     * @param id 排班 ID
+     * @param totalSlots 新总号源，空值保留原数
+     * @param status 目标状态，空值保留原状态
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: void
+     **/
     @Transactional(rollbackFor = Exception.class)
     public void updateSchedule(Long id, Integer totalSlots, Integer status) {
         if (totalSlots == null && status == null) throw new BizException(PARAM_INVALID);

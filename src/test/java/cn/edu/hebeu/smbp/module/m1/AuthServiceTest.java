@@ -1,6 +1,7 @@
 package cn.edu.hebeu.smbp.module.m1;
 
 import cn.edu.hebeu.smbp.common.exception.BizException;
+import cn.edu.hebeu.smbp.common.exception.GlobalExceptionHandler;
 import cn.edu.hebeu.smbp.common.security.*;
 import cn.edu.hebeu.smbp.entity.*;
 import cn.edu.hebeu.smbp.mapper.*;
@@ -10,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -70,9 +72,16 @@ class AuthServiceTest {
             return 1;
         });
         assertEquals(18L, auth.createPatientAccount("new", "secret"));
-        when(users.exists(any())).thenReturn(true);
-        assertEquals(2003, assertThrows(BizException.class,
-                () -> auth.createPatientAccount("new", "secret")).getErrorCode().getCode());
+    }
+
+    @Test
+    void duplicateUsernameUsesGlobalConflictCode() {
+        role.setRoleCode("PATIENT");
+        when(roles.selectOne(any())).thenReturn(role);
+        when(users.insert(any(SysUser.class))).thenThrow(new DuplicateKeyException("uk_sys_user_username"));
+        var conflict = assertThrows(DuplicateKeyException.class, () -> auth.createPatientAccount("new", "secret"));
+        assertEquals(1005, new GlobalExceptionHandler().handleDuplicateKey(conflict).getBody().getCode());
+        verify(users, never()).exists(any());
     }
 
     @Test

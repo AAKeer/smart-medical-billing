@@ -31,12 +31,29 @@ public class AuthService implements AccountProvisionApi {
     private final JwtTokenUtil jwt;
     private final AuthCache cache;
 
+    /**
+     * 方法描述: 按患者角色创建启用账号
+     * @param username 登录名
+     * @param rawPassword 原始密码
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 新账号 ID
+     **/
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long createPatientAccount(String username, String rawPassword) {
+        if (username == null || username.isBlank() || username.length() > 50
+                || rawPassword == null || rawPassword.isBlank()) throw new BizException(PARAM_INVALID);
         return createAccount(username, rawPassword, activeRole(RoleCode.PATIENT));
     }
 
+    /**
+     * 方法描述: 按角色编码查询启用角色
+     * @param code 角色编码
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 启用的角色记录
+     **/
     SysRole activeRole(String code) {
         SysRole role = roles.selectOne(new QueryWrapper<SysRole>().eq("role_code", code));
         if (role == null || role.getStatus() != ENABLE || !code.equals(role.getRoleCode())) {
@@ -45,14 +62,17 @@ public class AuthService implements AccountProvisionApi {
         return role;
     }
 
+    /**
+     * 方法描述: 加密密码并保存指定角色的账号
+     * @param username 登录名
+     * @param password 原始密码
+     * @param role 已校验的角色
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 新账号 ID
+     **/
     @Transactional(rollbackFor = Exception.class)
     public Long createAccount(String username, String password, SysRole role) {
-        if (username == null || username.isBlank() || username.length() > 50) {
-            throw new BizException(PARAM_INVALID);
-        }
-        if (users.exists(new QueryWrapper<SysUser>().eq("username", username))) {
-            throw new BizException(BIZ_ALREADY_EXISTS);
-        }
         SysUser user = new SysUser();
         user.setUsername(username);
         user.setPasswordHash(encode(password));
@@ -63,12 +83,19 @@ public class AuthService implements AccountProvisionApi {
     }
 
     private String encode(String password) {
-        if (password == null || password.isBlank() || password.getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw new BizException(PARAM_INVALID, "密码不能为空且不能超过 72 字节");
+        if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new BizException(PARAM_INVALID, "密码不能超过 72 字节");
         }
         return passwords.encode(password);
     }
 
+    /**
+     * 方法描述: 核验凭据与关联身份，签发令牌并缓存认证信息
+     * @param req 登录凭据
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 令牌及用户身份信息
+     **/
     @Transactional(rollbackFor = Exception.class)
     public LoginVO login(LoginRequest req) {
         // 共享锁使并发停用或改角色的提交后删除晚于本次缓存写入。
@@ -105,6 +132,14 @@ public class AuthService implements AccountProvisionApi {
                 || !passwords.matches(raw, user.getPasswordHash())) throw new BizException(LOGIN_FAILED);
     }
 
+    /**
+     * 方法描述: 验证旧密码并更新密码，提交后清除认证缓存
+     * @param userId 当前账号 ID
+     * @param req 原密码与新密码
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: void
+     **/
     @Transactional(rollbackFor = Exception.class)
     public void updatePassword(Long userId, UpdatePwdReq req) {
         SysUser user = users.selectById(userId);

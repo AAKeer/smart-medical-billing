@@ -2,12 +2,15 @@ package cn.edu.hebeu.smbp.module.m1;
 
 import cn.edu.hebeu.smbp.api.m2.ScheduleSlotApi;
 import cn.edu.hebeu.smbp.common.exception.BizException;
+import cn.edu.hebeu.smbp.common.exception.GlobalExceptionHandler;
 import cn.edu.hebeu.smbp.entity.*;
 import cn.edu.hebeu.smbp.mapper.*;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -31,6 +34,11 @@ class EmployeeServiceTest {
         emp.setEmpId(3L);
         emp.setUserId(5L);
         emp.setStatus(1);
+        emp.setFullName("李小明");
+        emp.setPhone("13812345678");
+        emp.setGender(1);
+        emp.setDeptId(2L);
+        emp.setTitle("医师");
         SysUser user = new SysUser();
         user.setUserId(5L);
         user.setRoleId(17L);
@@ -92,8 +100,7 @@ class EmployeeServiceTest {
         verify(users, never()).update(isNull(), any());
     }
 
-    @Test
-    void createRequiresEnabledDepartmentAndLinksAccount() {
+    private EmployeeController.CreateEmployee createRequest() {
         var req = new EmployeeController.CreateEmployee();
         req.setDeptId(4L);
         req.setEmpNo("E01");
@@ -103,6 +110,12 @@ class EmployeeServiceTest {
         req.setGender(1);
         req.setUsername("cash");
         req.setPassword("secret");
+        return req;
+    }
+
+    @Test
+    void createRequiresEnabledDepartmentAndLinksAccount() {
+        var req = createRequest();
         Department dept = new Department();
         dept.setStatus(0);
         when(departments.selectOne(any())).thenReturn(dept);
@@ -116,6 +129,65 @@ class EmployeeServiceTest {
         assertEquals("张*", result.fullName());
         assertEquals("138****5678", result.phone());
         verify(employees).insert(argThat((Employee e) -> e.getUserId() == 81L && e.getStatus() == 1));
+    }
+
+    @Test
+    void duplicateEmployeeNumberUsesGlobalConflictCode() {
+        Department dept = new Department();
+        dept.setStatus(1);
+        when(departments.selectOne(any())).thenReturn(dept);
+        when(employees.insert(any(Employee.class))).thenThrow(new DuplicateKeyException("uk_employee_no"));
+        var conflict = assertThrows(DuplicateKeyException.class, () -> service.createEmployee(createRequest()));
+        assertEquals(1005, new GlobalExceptionHandler().handleDuplicateKey(conflict).getBody().getCode());
+        verify(employees, never()).exists(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"title", "dept_id"})
+    void partialEditPreservesIdentityAndWritesOnlySuppliedColumn(String column) {
+        var req = new EmployeeController.EmployeeForm();
+        boolean transfer = column.equals("dept_id");
+        if (transfer) {
+            Department dept = new Department();
+            dept.setStatus(1);
+            when(departments.selectOne(any())).thenReturn(dept);
+            req.setDeptId(4L);
+        } else {
+            req.setTitle("主任医师");
+        }
+        var result = service.updateEmployee(3L, req);
+        assertEquals("李*明", result.fullName());
+        assertEquals("138****5678", result.phone());
+        assertEquals(1, result.gender());
+        assertEquals(transfer ? 4L : 2L, result.deptId());
+        assertEquals(transfer ? "医师" : "主任医师", result.title());
+        verify(employees).update(isNull(), argThat(wrapper -> {
+            String sql = ((UpdateWrapper<Employee>) wrapper).getSqlSet();
+            return sql.startsWith(column + "=") && !sql.contains(",");
+        }));
+        if (!transfer) verifyNoInteractions(departments);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"李*明", " ", "1234"})
+    void rejectsMaskedOrInvalidName(String value) {
+        var req = new EmployeeController.EmployeeForm();
+        req.setFullName(value);
+        assertInvalidEdit(req);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"138****5678", "12", "138abc45678"})
+    void rejectsMaskedOrInvalidPhone(String value) {
+        var req = new EmployeeController.EmployeeForm();
+        req.setPhone(value);
+        assertInvalidEdit(req);
+    }
+
+    private void assertInvalidEdit(EmployeeController.EmployeeForm req) {
+        var error = assertThrows(BizException.class, () -> service.updateEmployee(3L, req));
+        assertEquals(1001, error.getErrorCode().getCode());
+        verify(employees, never()).update(isNull(), any());
     }
 
     @Test

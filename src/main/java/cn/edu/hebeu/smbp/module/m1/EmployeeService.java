@@ -33,6 +33,13 @@ public class EmployeeService {
     private final AuthCache cache;
     private final ScheduleSlotApi schedules;
 
+    /**
+     * 方法描述: 按关键词、科室和状态筛选员工并脱敏
+     * @param query 分页与筛选条件
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 脱敏员工分页结果
+     **/
     public PageResult<EmployeeVO> list(EmployeeQuery query) {
         String keyword = query.getKeyword();
         Page<Employee> page = employees.selectPage(query.toPage(), new QueryWrapper<Employee>()
@@ -45,13 +52,17 @@ public class EmployeeService {
                 page.getTotal(), page.getCurrent(), page.getSize());
     }
 
+    /**
+     * 方法描述: 校验科室和角色并在同一事务内创建账号与员工档案
+     * @param req 员工与账号资料
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 脱敏员工信息
+     **/
     @Transactional(rollbackFor = Exception.class)
     public EmployeeVO createEmployee(CreateEmployee req) {
         Employee emp = new Employee();
         applyForm(emp, req);
-        if (employees.exists(new QueryWrapper<Employee>().eq("emp_no", req.getEmpNo()))) {
-            throw new BizException(BIZ_ALREADY_EXISTS);
-        }
         SysRole role = staffRole(req.getRoleCode());
         emp.setUserId(auth.createAccount(req.getUsername(), req.getPassword(), role));
         emp.setEmpNo(req.getEmpNo());
@@ -66,23 +77,45 @@ public class EmployeeService {
     }
 
     private void applyForm(Employee emp, EmployeeForm req) {
-        Department dept = departments.selectOne(new QueryWrapper<Department>()
-                .eq("dept_id", req.getDeptId()).last("FOR SHARE"));
-        if (dept == null || dept.getStatus() != ENABLE) throw new BizException(BIZ_RULE_INVALID, "科室无效");
-        emp.setDeptId(req.getDeptId());
-        emp.setFullName(req.getFullName());
-        emp.setGender(req.getGender());
-        emp.setPhone(req.getPhone());
-        emp.setTitle(req.getTitle());
+        String name = req.getFullName();
+        String phone = req.getPhone();
+        if (name != null && !name.matches("\\p{L}[\\p{L}\\p{M} ·.'’\\-]*")) {
+            throw new BizException(PARAM_INVALID, "请填写未脱敏的真实姓名");
+        }
+        if (phone != null && !phone.matches("\\+?[0-9]{7,15}")) {
+            throw new BizException(PARAM_INVALID, "请填写未脱敏的有效手机号");
+        }
+        if (req.getDeptId() != null) {
+            Department dept = departments.selectOne(new QueryWrapper<Department>()
+                    .eq("dept_id", req.getDeptId()).last("FOR SHARE"));
+            if (dept == null || dept.getStatus() != ENABLE) throw new BizException(BIZ_RULE_INVALID, "科室无效");
+            emp.setDeptId(req.getDeptId());
+        }
+        if (name != null) emp.setFullName(name);
+        if (phone != null) emp.setPhone(phone);
+        if (req.getGender() != null) emp.setGender(req.getGender());
+        if (req.getTitle() != null) emp.setTitle(req.getTitle());
     }
 
+    /**
+     * 方法描述: 锁定员工档案并仅更新提交的字段
+     * @param empId 员工 ID
+     * @param req 待变更字段
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: 更新后的脱敏员工信息
+     **/
     @Transactional(rollbackFor = Exception.class)
     public EmployeeVO updateEmployee(Long empId, EmployeeForm req) {
         Employee emp = lockEmployee(empId);
         applyForm(emp, req);
-        checkWrite(employees.update(null, new UpdateWrapper<Employee>().eq("emp_id", empId)
-                .set("dept_id", emp.getDeptId()).set("full_name", emp.getFullName())
-                .set("gender", emp.getGender()).set("phone", emp.getPhone()).set("title", emp.getTitle())));
+        UpdateWrapper<Employee> changes = new UpdateWrapper<Employee>().eq("emp_id", empId)
+                .set(req.getDeptId() != null, "dept_id", req.getDeptId())
+                .set(req.getFullName() != null, "full_name", req.getFullName())
+                .set(req.getGender() != null, "gender", req.getGender())
+                .set(req.getPhone() != null, "phone", req.getPhone())
+                .set(req.getTitle() != null, "title", req.getTitle());
+        if (changes.getSqlSet() != null) checkWrite(employees.update(null, changes));
         return EmployeeVO.from(emp);
     }
 
@@ -103,6 +136,14 @@ public class EmployeeService {
         return user;
     }
 
+    /**
+     * 方法描述: 同步员工与账号状态，停用医生前检查排班和挂号
+     * @param empId 员工 ID
+     * @param status 目标状态
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: void
+     **/
     @Transactional(rollbackFor = Exception.class)
     public void updateEmpStatus(Long empId, int status) {
         Employee emp = lockEmployee(empId);
@@ -111,6 +152,14 @@ public class EmployeeService {
                 .eq("status", emp.getStatus()).set("status", status)));
     }
 
+    /**
+     * 方法描述: 独立更新账号状态，停用医生账号前检查排班和挂号
+     * @param userId 账号 ID
+     * @param status 目标状态
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: void
+     **/
     @Transactional(rollbackFor = Exception.class)
     public void updateUserStatus(Long userId, int status) {
         changeStatus(lockByUser(userId), lockUser(userId), status);
@@ -123,6 +172,14 @@ public class EmployeeService {
         cache.evictAfterCommit(user.getUserId());
     }
 
+    /**
+     * 方法描述: 变更员工角色，改派医生前检查排班和挂号
+     * @param userId 账号 ID
+     * @param code 目标角色编码
+     * @author: 刘斌
+     * @date: 2026/12/16 12:00
+     * @return: void
+     **/
     @Transactional(rollbackFor = Exception.class)
     public void assignRole(Long userId, String code) {
         Employee emp = lockByUser(userId);
