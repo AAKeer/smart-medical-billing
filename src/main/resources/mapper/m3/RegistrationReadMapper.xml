@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.edu.hebeu.smbp.mapper.m3.RegistrationReadMapper">
+    <sql id="columns">
+        r.reg_id, r.reg_no, r.patient_id, p.full_name, p.insurance_type,
+        s.doctor_id, e.full_name AS doctor_name, s.dept_id, d.dept_name,
+        r.schedule_id, s.work_date, s.time_slot, r.queue_no, r.reg_fee, r.status
+    </sql>
+    <sql id="tables">
+        FROM registration r
+        JOIN patient p ON p.patient_id = r.patient_id
+        JOIN doctor_schedule s ON s.schedule_id = r.schedule_id
+        JOIN employee e ON e.emp_id = s.doctor_id
+        JOIN department d ON d.dept_id = s.dept_id
+    </sql>
+    <select id="basic" resultType="cn.edu.hebeu.smbp.dto.m3.RegistrationSnapshot">
+        SELECT <include refid="columns"/>
+        <include refid="tables"/>
+        WHERE r.reg_id = #{id}
+    </select>
+    <select id="billing" resultType="cn.edu.hebeu.smbp.dto.m3.RegistrationBillingSnapshot">
+        SELECT r.reg_id, r.reg_no, r.patient_id, p.insurance_type, r.reg_fee, r.status, r.pay_expire_at
+        FROM registration r JOIN patient p ON p.patient_id = r.patient_id
+        WHERE r.reg_id = #{id}
+    </select>
+    <select id="conflict" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM registration r JOIN doctor_schedule s ON s.schedule_id = r.schedule_id
+            WHERE r.patient_id = #{patientId} AND s.work_date = #{date} AND s.time_slot = #{slot}
+            <if test="exclude != null">AND r.reg_id != #{exclude}</if>
+            AND r.status IN
+            <foreach collection="statuses" item="status" open="(" separator="," close=")">#{status}</foreach>
+        )
+    </select>
+    <select id="search" resultType="cn.edu.hebeu.smbp.vo.m3.RegistrationVO">
+        SELECT <include refid="columns"/>, r.reg_channel, r.pay_expire_at, r.created_at
+        <include refid="tables"/>
+        <where>
+            <if test="q.patientId != null">AND r.patient_id = #{q.patientId}</if>
+            <if test="q.doctorId != null">AND s.doctor_id = #{q.doctorId}</if>
+            <if test="q.deptId != null">AND s.dept_id = #{q.deptId}</if>
+            <if test="q.scheduleId != null">AND r.schedule_id = #{q.scheduleId}</if>
+            <if test="q.regNo != null and q.regNo != ''">AND r.reg_no = #{q.regNo}</if>
+            <if test="q.workDate != null">AND s.work_date = #{q.workDate}</if>
+            <if test="q.timeSlot != null">AND s.time_slot = #{q.timeSlot}</if>
+            <if test="q.status != null">AND r.status = #{q.status}</if>
+        </where>
+        <choose>
+            <when test="queue">ORDER BY s.work_date, s.time_slot, r.queue_no</when>
+            <otherwise>ORDER BY r.reg_id DESC</otherwise>
+        </choose>
+    </select>
+</mapper>
