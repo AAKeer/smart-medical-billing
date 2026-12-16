@@ -193,7 +193,10 @@ public class RegistrationService {
         boolean queue = hasRole(RoleCode.DOCTOR);
         if (queue) {
             query.setDoctorId(getCurrentEmpId());
-            query.setStatus(WAIT_VISIT);
+            if (query.getStatus() == null
+                    || (query.getStatus() != WAIT_VISIT && query.getStatus() != VISITED)) {
+                query.setStatus(WAIT_VISIT);
+            }
         } else if (hasRole(RoleCode.PATIENT)) {
             query.setPatientId(getCurrentPatientId());
         }

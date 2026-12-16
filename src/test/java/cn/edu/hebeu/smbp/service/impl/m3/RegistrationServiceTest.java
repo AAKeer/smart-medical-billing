@@ -223,9 +223,14 @@ class RegistrationServiceTest {
         assertEquals("李*生", row.getDoctorName());
         assertEquals(2L, q.getPatientId());
         login("DOCTOR");
+        q.setStatus(VISITED);
+        service.search(q);
+        assertEquals(8L, q.getDoctorId());
+        assertEquals(VISITED, q.getStatus());
+        q.setStatus(UNPAID);
         service.search(q);
         assertEquals(8L, q.getDoctorId());
         assertEquals(WAIT_VISIT, q.getStatus());
-        verify(reads).search(any(), eq(q), eq(true));
+        verify(reads, times(2)).search(any(), eq(q), eq(true));
     }
 }
